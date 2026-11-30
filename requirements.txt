@@ -1,0 +1,10 @@
+langchain>=1.5
+langchain-aws>=1.9
+botocore[crt]
+python-dotenv>=1.0
+pymupdf4llm>=2.1
+rapidocr>=3.10
+onnxruntime
+requests
+lxml
+boto3[crt]

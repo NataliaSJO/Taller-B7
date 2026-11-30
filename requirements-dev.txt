@@ -1,0 +1,6 @@
+# Herramientas de desarrollo (las usa tambien la CI)
+pytest
+ruff
+requests
+lxml
+boto3

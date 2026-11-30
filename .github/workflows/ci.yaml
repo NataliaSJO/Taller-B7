@@ -1,0 +1,46 @@
+name: CI
+
+# Comprueba cada pull request SIN acceso a AWS: no pide token OIDC ni usa secretos.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar:
+    name: comprobar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -q
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.2"
+
+      - run: terraform fmt -check -recursive terraform
+      - name: Validar el pipeline
+        working-directory: terraform
+        run: terraform init -backend=false && terraform validate
+      - name: Validar el bootstrap
+        working-directory: terraform/bootstrap
+        run: terraform init -backend=false && terraform validate
+
+  imagenes:
+    name: imagen ${{ matrix.etapa }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        etapa: [webscrapper, pdf_markdown, structured_output]
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --platform linux/amd64 -f "${{ matrix.etapa }}/Dockerfile" .
