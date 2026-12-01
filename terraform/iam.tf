@@ -29,17 +29,12 @@ resource "aws_iam_role_policy_attachment" "lambda_logs" {
 data "aws_iam_policy_document" "lambda" {
   for_each = local.etapas
 
-  # head_bucket y listado de carpetas. ListBucket también hace que head_object devuelva 404 (y no 403)
+  # head_bucket y listado de carpetas. ListBucket también hace que head_object devuelva 404 (y no 403).
+  # Sin condición s3:prefix: head_bucket y head_object no la envían y AWS los denegaría
   statement {
     sid       = "ListarBucket"
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.datos.arn]
-
-    condition {
-      test     = "StringLike"
-      variable = "s3:prefix"
-      values   = length(each.value.lee) > 0 ? [for carpeta in each.value.lee : "${carpeta}/*"] : ["*"]
-    }
   }
 
   dynamic "statement" {

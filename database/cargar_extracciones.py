@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import os
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -17,7 +18,14 @@ from typing import Any, Iterable
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
+# Aurora se pausa sin uso y tarda unos 15 segundos en despertar
+INTENTOS_DESPERTAR = 12
+ESPERA_DESPERTAR = 5
+
+# Ningún KID es anterior: el reglamento PRIIPs se aplica desde 2018
+FECHA_DOCUMENTO_MINIMA = "2018-01-01"
 
 UPSERT = """
 INSERT INTO fondos_kid (
@@ -135,6 +143,15 @@ def _fecha(value: Any, campo: str, warnings: list[str]) -> str | None:
         return None
 
 
+def _fecha_documento(value: Any, procesado: str, warnings: list[str]) -> str | None:
+    """Fecha del KID; si es anterior a 2018 o posterior a su descarga, es un error de extracción."""
+    result = _fecha(value, "fecha_documento", warnings)
+    if result is not None and not FECHA_DOCUMENTO_MINIMA <= result <= procesado:
+        warnings.append(f"fecha_documento: fecha imposible {value!r}; se convierte a NULL")
+        return None
+    return result
+
+
 def _numero(value: Any, campo: str, warnings: list[str]) -> float | None:
     if value is None or value == "":
         return None
@@ -178,6 +195,7 @@ def preparar_documento(document: dict[str, Any], json_key: str) -> tuple[dict[st
         raise DocumentoInvalido("falta el objeto datos")
 
     warnings: list[str] = []
+    procesado = fecha_procesamiento(markdown_key)
     values = {
         "nombre_fichero": nombre_fichero(markdown_key),
         "markdown_origen": markdown_key,
@@ -187,8 +205,8 @@ def preparar_documento(document: dict[str, Any], json_key: str) -> tuple[dict[st
         "nombre_producto": datos.get("nombre_producto"),
         "nombre_clase": datos.get("nombre_clase"),
         "gestora": datos.get("gestora"),
-        "fecha_documento": _fecha(datos.get("fecha_documento"), "fecha_documento", warnings),
-        "fecha_procesamiento": fecha_procesamiento(markdown_key),
+        "fecha_documento": _fecha_documento(datos.get("fecha_documento"), procesado, warnings),
+        "fecha_procesamiento": procesado,
         "sri": _sri(datos.get("sri"), warnings),
         "periodo_mantenimiento_anios": _numero(datos.get("periodo_mantenimiento_anios"), "periodo_mantenimiento_anios", warnings),
         "gastos_corrientes_pct": _numero(datos.get("gastos_corrientes_pct"), "gastos_corrientes_pct", warnings),
@@ -200,12 +218,25 @@ def preparar_documento(document: dict[str, Any], json_key: str) -> tuple[dict[st
     return values, warnings
 
 
+def _ejecutar(rds, **parametros) -> dict[str, Any]:
+    """execute_statement que espera si Aurora está despertando (boto3 no reintenta ese error)."""
+    for intento in range(1, INTENTOS_DESPERTAR + 1):
+        try:
+            return rds.execute_statement(**parametros)
+        except ClientError as error:
+            despertando = error.response.get("Error", {}).get("Code") == "DatabaseResumingException"
+            if not despertando or intento == INTENTOS_DESPERTAR:
+                raise
+            print(f"Aurora está despertando; reintento en {ESPERA_DESPERTAR} s")
+            time.sleep(ESPERA_DESPERTAR)
+
+
 def _schema(rds, cluster_arn: str, secret_arn: str, database: str) -> None:
     schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
     for statement in schema.split(";"):
         statement = statement.strip()
         if statement:
-            rds.execute_statement(resourceArn=cluster_arn, secretArn=secret_arn, database=database, sql=statement)
+            _ejecutar(rds, resourceArn=cluster_arn, secretArn=secret_arn, database=database, sql=statement)
 
 
 def _load_keys(s3, bucket: str, keys: Iterable[str] | None) -> list[str]:
@@ -252,7 +283,8 @@ def load(args: argparse.Namespace, *, keys: Iterable[str] | None = None, s3=None
             for warning in warnings:
                 print(f"AVISO {key}: {warning}")
 
-        result = rds.execute_statement(
+        result = _ejecutar(
+            rds,
             resourceArn=args.cluster_arn,
             secretArn=args.secret_arn,
             database=args.database,
