@@ -14,7 +14,15 @@ resource "aws_lambda_function" "etapa" {
   environment {
     variables = merge(
       { BUCKET_DATOS = aws_s3_bucket.datos.bucket },
-      each.value.usa_llm ? { MODELO_BEDROCK = var.modelo } : {},
+      each.value.usa_llm ? {
+        MODELO_BEDROCK = var.modelo
+        BEDROCK_REGION = var.bedrock_region
+      } : {},
+      each.key == "database" ? {
+        AURORA_CLUSTER_ARN = aws_rds_cluster.database.arn
+        AURORA_SECRET_ARN  = aws_rds_cluster.database.master_user_secret[0].secret_arn
+        AURORA_DATABASE    = var.database_name
+      } : {},
     )
   }
 

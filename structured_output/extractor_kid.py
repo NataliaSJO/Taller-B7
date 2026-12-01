@@ -29,8 +29,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import almacenamiento_s3 as alm
 
 # En Lambda los define Terraform (variables modelo y region)
-MODELO = os.environ.get("MODELO_BEDROCK", "global.openai.gpt-6-luna")
-REGION_BEDROCK = os.environ.get("AWS_REGION", "eu-west-3")
+MODELO = os.environ.get("MODELO_BEDROCK", "mistral.ministral-3-8b-instruct")
+# Puede ser distinta de la región donde viven S3 y las Lambdas. Esto permite mantener
+# el pipeline en París y llamar al modelo Ministral disponible en Irlanda.
+REGION_BEDROCK = os.environ.get("BEDROCK_REGION", os.environ.get("AWS_REGION", "eu-west-3"))
 TIPO_KID = "datos_fundamentales"
 
 

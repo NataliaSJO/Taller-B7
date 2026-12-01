@@ -34,6 +34,12 @@ data "aws_iam_policy_document" "lambda" {
     sid       = "ListarBucket"
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.datos.arn]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = length(each.value.lee) > 0 ? [for carpeta in each.value.lee : "${carpeta}/*"] : ["*"]
+    }
   }
 
   dynamic "statement" {
@@ -45,10 +51,31 @@ data "aws_iam_policy_document" "lambda" {
     }
   }
 
-  statement {
-    sid       = "EscribirEtapa"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${aws_s3_bucket.datos.arn}/${each.value.escribe}/*"]
+  dynamic "statement" {
+    for_each = each.value.escribe != null ? [1] : []
+    content {
+      sid       = "EscribirEtapa"
+      actions   = ["s3:GetObject", "s3:PutObject"]
+      resources = ["${aws_s3_bucket.datos.arn}/${each.value.escribe}/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "database" ? [1] : []
+    content {
+      sid       = "CargarAurora"
+      actions   = ["rds-data:ExecuteStatement"]
+      resources = [aws_rds_cluster.database.arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "database" ? [1] : []
+    content {
+      sid       = "LeerSecretoAurora"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [aws_rds_cluster.database.master_user_secret[0].secret_arn]
+    }
   }
 
   dynamic "statement" {

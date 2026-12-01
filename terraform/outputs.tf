@@ -17,3 +17,18 @@ output "maquina_estados" {
   description = "ARN de la máquina de estados que encadena las etapas."
   value       = aws_sfn_state_machine.pipeline.arn
 }
+
+output "aurora_cluster_arn" {
+  description = "ARN del clúster Aurora para la RDS Data API."
+  value       = aws_rds_cluster.database.arn
+}
+
+output "aurora_secret_arn" {
+  description = "ARN del secreto administrado por RDS con las credenciales de Aurora."
+  value       = aws_rds_cluster.database.master_user_secret[0].secret_arn
+}
+
+output "aurora_endpoint" {
+  description = "Endpoint SQL de Aurora, útil para herramientas PostgreSQL."
+  value       = aws_rds_cluster.database.endpoint
+}

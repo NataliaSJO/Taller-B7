@@ -33,6 +33,16 @@ locals {
       escribe     = "extraction"
       usa_llm     = true
     }
+    database = {
+      repositorio = "${var.proyecto}/database"
+      funcion     = "${var.proyecto}-database"
+      descripcion = "Etapa 4: carga las extracciones JSON en Aurora PostgreSQL"
+      memoria     = 512
+      timeout     = 300
+      lee         = ["extraction"]
+      escribe     = null
+      usa_llm     = false
+    }
   }
 
   modelo_base = replace(var.modelo, "/^(global|eu|us)\\./", "")

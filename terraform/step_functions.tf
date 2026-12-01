@@ -17,7 +17,7 @@ locals {
   }]
 
   definicion_pipeline = {
-    Comment       = "Pipeline de fondos: descarga -> Markdown -> extraccion de los KID"
+    Comment       = "Pipeline de fondos: descarga -> Markdown -> extraccion -> Aurora"
     QueryLanguage = "JSONata"
     StartAt       = "Descarga"
     States = {
@@ -70,6 +70,18 @@ locals {
         Resource = "arn:aws:states:::lambda:invoke"
         Arguments = {
           FunctionName = aws_lambda_function.etapa["structured_output"].arn
+          Payload      = "{% $states.input %}"
+        }
+        Output = "{% $states.result.Payload %}"
+        Retry  = local.reintentos_lambda
+        Next   = "CargaPostgreSQL"
+      }
+
+      CargaPostgreSQL = {
+        Type     = "Task"
+        Resource = "arn:aws:states:::lambda:invoke"
+        Arguments = {
+          FunctionName = aws_lambda_function.etapa["database"].arn
           Payload      = "{% $states.input %}"
         }
         Output = "{% $states.result.Payload %}"
