@@ -9,6 +9,7 @@ from lxml import html
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(RAIZ), str(RAIZ / "webscrapper")]
 
+import base
 import descargar_kids
 import gestora_azvalor
 import gestora_bestinver
@@ -45,13 +46,49 @@ def test_cobas_separa_las_clases():
     ]
 
 
-def test_bestinver_respaldo():
-    arbol = html.fromstring(
-        '<html><body><main><a href="/kid.pdf">Datos fundamentales</a>'
-        '<a href="/ficha.pdf">Ficha del fondo</a><a href="/otro.pdf">Folleto</a></main></body></html>'
+def test_bestinver_lee_fondos_y_solo_el_kid():
+    listado = html.fromstring(
+        '<html><body><main><a href="/fondos-de-inversion/fuera-del-pie/">X</a></main><footer>'
+        '<a href="/fondos-de-inversion/bestinfond/">A</a><a href="/fondos-de-inversion/bestinfond/">B</a>'
+        '<a href="/fondos-de-inversion/">Todos</a><a href="/contacto/">C</a></footer></body></html>'
     )
-    docs = gestora_bestinver.leer_documentos(arbol, "https://www.bestinver.es/fondos-de-inversion/bestinfond/")
-    assert [d.tipo for d in docs] == ["datos_fundamentales", "ficha_fondo"]
+    url = "https://www.bestinver.es/fondos-de-inversion/bestinfond/"
+    assert gestora_bestinver.leer_fondos(listado) == [url]
+    ficha = html.fromstring(
+        '<html><body><main><a href="/ficha.pdf">Ficha del fondo</a><a href="/otro.pdf">Folleto</a>'
+        '<a href="/kid.pdf?h=0.1 2"> Datos  Fundamentales </a></main></body></html>'
+    )
+    docs = gestora_bestinver.leer_documentos(ficha, url)
+    assert [(d.slug, d.tipo, d.url) for d in docs] == [
+        ("bestinfond", "datos_fundamentales", "https://www.bestinver.es/kid.pdf?h=0.1 2")
+    ]
+
+
+class SesionFalsa:
+    def __init__(self, contenido):
+        self.content = contenido
+
+    def get(self, url, timeout):
+        return self
+
+    def raise_for_status(self):
+        pass
+
+
+def test_descargar_pdf_comprueba_el_contenido():
+    pdf = b"%PDF-1.7 contenido %%EOF"
+    assert base.descargar_pdf(SesionFalsa(pdf), "https://x/k.pdf") == pdf
+    with pytest.raises(ValueError, match="no es un PDF"):
+        base.descargar_pdf(SesionFalsa(b"<html>"), "https://x/k.pdf")
+    with pytest.raises(ValueError, match="incompleto"):
+        base.descargar_pdf(SesionFalsa(b"%PDF-1.7 a medias"), "https://x/k.pdf")
+
+
+def test_reintenta_errores_temporales_pero_no_negativas():
+    reintentos = base.crear_sesion().get_adapter("https://x/").max_retries
+    assert reintentos.is_retry("GET", 503)
+    assert not reintentos.is_retry("GET", 403)
+    assert not reintentos.is_retry("GET", 418)
 
 
 def test_gestora_desconocida():

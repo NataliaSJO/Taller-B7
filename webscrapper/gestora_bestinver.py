@@ -1,33 +1,27 @@
-"""Bestinver: una ficha por fondo con «Datos fundamentales» (KID) y «Ficha del fondo».
+"""Bestinver: una ficha por fondo con el enlace «Datos fundamentales» (KID).
 
-Adaptado del repositorio de referencia (Ardark27/pipeline-fondos).
+Adaptado del repositorio de referencia (Ardark27/pipeline-fondos), con dos cambios: el enlace se
+busca por su texto, porque la ruta fija de la referencia ya no existe en varias fichas, y solo se
+descarga el KID, no la ficha comercial.
 
-AVISO: https://www.bestinver.es/robots.txt contiene «Disallow: /*.pdf$». Por eso esta gestora
-no está en la programación automática (variable gestoras_programadas de Terraform).
+AVISO: https://www.bestinver.es/robots.txt contiene «Disallow: /*.pdf$». El enunciado propone esta
+fuente, así que se descarga solo de forma manual, con pausas y sin más documentos que los KID. No
+está en la programación automática (variable gestoras_programadas de Terraform).
 """
 
 from urllib.parse import urljoin, urlparse
 
-from base import FICHA, KID, Documento, normalizar, obtener_arbol
+from base import KID, Documento, normalizar, obtener_arbol
 
 URL_LISTADO = "https://www.bestinver.es/fondos-de-inversion/"
-XPATH_LISTA_FONDOS = "/html/body/div[1]/footer/div[2]/div/div[1]/div/ul"
-XPATH_LISTA_DOCUMENTOS = "/html/body/div[1]/div/main/section[4]/div[1]/div[2]/ul"
-
-# Texto del enlace (normalizado) -> sufijo del fichero descargado
-DOCUMENTOS_OBJETIVO = {"datos fundamentales": KID, "ficha del fondo": FICHA}
+TEXTO_KID = "datos fundamentales"
 
 
 def leer_fondos(arbol) -> list[str]:
-    listas = arbol.xpath(XPATH_LISTA_FONDOS)
-    if listas:
-        enlaces = listas[0].xpath(".//a[@href]")
-    else:
-        print("[aviso] XPath de la lista de fondos no encontrado, usando respaldo.")
-        enlaces = arbol.xpath("//footer//a[contains(@href, '/fondos-de-inversion/')]")
+    """URLs de las fichas enlazadas en el pie (/fondos-de-inversion/<slug>/), sin repetir."""
     urls = {}
-    for a in enlaces:
-        url = urljoin(URL_LISTADO, a.get("href"))
+    for href in arbol.xpath("//footer//a/@href"):
+        url = urljoin(URL_LISTADO, href)
         partes = [p for p in urlparse(url).path.split("/") if p]
         if len(partes) == 2 and partes[0] == "fondos-de-inversion":
             urls[url] = None
@@ -36,18 +30,10 @@ def leer_fondos(arbol) -> list[str]:
 
 def leer_documentos(arbol, url_fondo: str) -> list[Documento]:
     slug = [p for p in urlparse(url_fondo).path.split("/") if p][-1]
-    listas = arbol.xpath(XPATH_LISTA_DOCUMENTOS)
-    if listas:
-        enlaces = listas[0].xpath(".//a[@href]")
-    else:
-        print("    [aviso] XPath de documentos no encontrado, usando respaldo.")
-        enlaces = arbol.xpath("//main//a[contains(@href, '.pdf')]")
-    encontrados = {}
-    for a in enlaces:
-        tipo = DOCUMENTOS_OBJETIVO.get(normalizar(a.text_content()))
-        if tipo and tipo not in encontrados:
-            encontrados[tipo] = Documento(slug, tipo, urljoin(url_fondo, a.get("href")))
-    return list(encontrados.values())
+    for a in arbol.xpath("//main//a[contains(@href, '.pdf')]"):
+        if normalizar(a.text_content()) == TEXTO_KID:
+            return [Documento(slug, KID, urljoin(url_fondo, a.get("href")))]
+    return []
 
 
 def listar_fondos(session) -> list[str]:
