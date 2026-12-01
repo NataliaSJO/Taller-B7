@@ -22,18 +22,20 @@ from pathlib import Path, PurePosixPath
 from typing import Optional
 
 from langchain_aws import ChatBedrockConverse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # Raíz del repo en el path para poder importar el paquete común al ejecutar el script directamente
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import almacenamiento_s3 as alm
 
 # En Lambda los define Terraform (variables modelo y region)
-MODELO = os.environ.get("MODELO_BEDROCK", "mistral.ministral-3-8b-instruct")
+MODELO = os.environ.get("MODELO_BEDROCK", "mistral.ministral-3-14b-instruct")
 # Puede ser distinta de la región donde viven S3 y las Lambdas. Esto permite mantener
 # el pipeline en París y llamar al modelo Ministral disponible en Irlanda.
 REGION_BEDROCK = os.environ.get("BEDROCK_REGION", os.environ.get("AWS_REGION", "eu-west-3"))
 TIPO_KID = "datos_fundamentales"
+# Un KID ocupa unos 500 tokens de salida; el tope evita pagar respuestas que no terminan
+MAX_TOKENS = 3000
 
 
 DESCRIPCION_EVIDENCIA = (
@@ -49,9 +51,16 @@ def evidencia(campo: str) -> Optional[str]:
     return Field(None, description=f"Evidencia de '{campo}'. {DESCRIPCION_EVIDENCIA}")
 
 
-# Todos los campos admiten null: uno obligatorio empujaría al modelo a inventarlo (Anexo A).
+def exigir_todos(esquema: dict) -> None:
+    """Obliga al modelo a responder todos los campos: si no son obligatorios, se los salta."""
+    esquema["required"] = list(esquema["properties"])
+
+
+# Todos los campos admiten null: si no, el modelo tendría que inventarse los que faltan (Anexo A).
 class DatosKID(BaseModel):
     """Datos fundamentales de un fondo de inversión, cada uno con su evidencia literal."""
+
+    model_config = ConfigDict(json_schema_extra=exigir_todos)
 
     isin: Optional[str] = Field(
         None,
@@ -88,7 +97,8 @@ class DatosKID(BaseModel):
         None,
         description=(
             "Comisiones de gestión y otros costes administrativos o de funcionamiento, "
-            "en % anual (p. ej. 1.78 para un 1,78 %)"
+            "en % anual (p. ej. 1.78 para un 1,78 %). Solo el porcentaje de esa fila, sin sumarle los costes "
+            "de operación ni otros"
         ),
     )
     gastos_corrientes_pct_evidencia: Optional[str] = evidencia("gastos_corrientes_pct")
@@ -124,8 +134,15 @@ def verificar_evidencias(datos: DatosKID, texto: str) -> dict[str, bool]:
     return resultado
 
 
+def descripcion_campos() -> str:
+    """Campos y su significado. Bedrock impone la forma del JSON, pero no siempre se la enseña al modelo."""
+    return "\n".join(f"- {nombre}: {campo.description}" for nombre, campo in DatosKID.model_fields.items())
+
+
 def extraer(model_with_structure, texto: str) -> DatosKID:
     return model_with_structure.invoke(
+        "Devuelve un JSON con exactamente estos campos (null si no aparece). Los números, con punto decimal y sin "
+        f"el símbolo %; las fechas, AAAA-MM-DD:\n{descripcion_campos()}\n\n"
         "Extrae los datos de este documento KID (en formato Markdown). Para cada campo, rellena también su campo "
         "'_evidencia' con el fragmento copiado literalmente del texto (sin la marca Markdown) de donde sale el dato. "
         "Si un dato no aparece en el documento, deja null el campo y su evidencia: no lo deduzcas ni lo inventes.\n\n"
@@ -179,7 +196,9 @@ def extraer_kids(
             "Genéralo antes con: python pdf_markdown/pdf_a_markdown.py"
         )
 
-    model = ChatBedrockConverse(model=MODELO, region_name=REGION_BEDROCK)
+    model = ChatBedrockConverse(
+        model=MODELO, region_name=REGION_BEDROCK, temperature=0, max_tokens=MAX_TOKENS
+    )
     model_with_structure = model.with_structured_output(DatosKID, method="json_schema")
 
     extraidos, fallos = [], []

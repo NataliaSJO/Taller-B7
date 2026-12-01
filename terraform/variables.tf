@@ -13,7 +13,7 @@ variable "proyecto" {
 variable "modelo" {
   description = "Perfil de inferencia de Bedrock que usa la etapa 3."
   type        = string
-  default     = "mistral.ministral-3-8b-instruct"
+  default     = "mistral.ministral-3-14b-instruct"
 }
 
 variable "bedrock_region" {
