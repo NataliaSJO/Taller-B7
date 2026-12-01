@@ -13,6 +13,16 @@ terraform {
       version = "~> 6.0"
     }
   }
+
+  # El bucket lo crea este mismo bootstrap: en una cuenta nueva hay que comentar este bloque, hacer
+  # el primer apply, descomentarlo y mover el estado con `terraform init -migrate-state`.
+  #   terraform init -backend-config="bucket=<bucket de estado>"
+  # GitHub Actions no tiene acceso a esta clave, solo a pipeline/.
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    region       = "eu-west-3"
+    use_lockfile = true
+  }
 }
 
 provider "aws" {
@@ -33,11 +43,18 @@ locals {
   bucket_estado = "${var.proyecto}-estado-${local.cuenta}"
   arn_datos     = "arn:aws:s3:::${var.proyecto}-datos-${local.cuenta}"
   arn_logs      = "arn:aws:logs:${var.region}:${local.cuenta}:log-group:/aws/lambda/${var.proyecto}-*"
+  arn_logs_ecs  = "arn:aws:logs:${var.region}:${local.cuenta}:log-group:/ecs/${var.proyecto}-*"
   arn_roles     = "arn:aws:iam::${local.cuenta}:role/${var.proyecto}-*"
   arn_lambdas   = "arn:aws:lambda:${var.region}:${local.cuenta}:function:${var.proyecto}-*"
   arn_estados   = "arn:aws:states:${var.region}:${local.cuenta}:stateMachine:${var.proyecto}*"
   arn_ejecucion = "arn:aws:states:${var.region}:${local.cuenta}:execution:${var.proyecto}*"
   arn_ecr       = "arn:aws:ecr:${var.region}:${local.cuenta}:repository/${var.proyecto}/*"
+  arn_rds       = "arn:aws:rds:${var.region}:${local.cuenta}"
+  arn_aurora    = "${local.arn_rds}:cluster:${var.proyecto}-*"
+  # Contraseña maestra que Aurora crea y guarda en Secrets Manager (manage_master_user_password)
+  arn_secreto = "arn:aws:secretsmanager:${var.region}:${local.cuenta}:secret:rds!cluster-*"
+  # Clúster, servicio, despliegues y tareas de la web
+  arn_ecs = "arn:aws:ecs:${var.region}:${local.cuenta}:*/*${var.proyecto}*"
 }
 
 # --- Estado de Terraform ----------------------------------------------------------------
@@ -148,6 +165,85 @@ data "aws_iam_policy_document" "despliegue" {
     resources = ["*"]
   }
 
+  # Consultas y altas de la base de datos y la web que no admiten limitarse a un recurso
+  statement {
+    sid = "SinRecursoDatosYWeb"
+    actions = [
+      "rds:Describe*", "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeSecurityGroups",
+      "ec2:DescribeAvailabilityZones", "ec2:DescribeVpcAttribute", "elasticloadbalancing:Describe*",
+      "ecs:CreateCluster", "ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition", "ecs:List*",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "Aurora"
+    actions = ["rds:*"]
+    resources = [
+      local.arn_aurora,
+      "${local.arn_rds}:db:${var.proyecto}-*",
+      "${local.arn_rds}:subgrp:${var.proyecto}-*",
+      "${local.arn_rds}:cluster-snapshot:${var.proyecto}-*",
+    ]
+  }
+
+  # Crear el clúster exige permiso también sobre los grupos por defecto que usa
+  statement {
+    sid     = "AuroraGruposPorDefecto"
+    actions = ["rds:CreateDBCluster", "rds:CreateDBInstance", "rds:ModifyDBCluster", "rds:ModifyDBInstance"]
+    resources = [
+      "${local.arn_rds}:cluster-pg:default*",
+      "${local.arn_rds}:pg:default*",
+      "${local.arn_rds}:og:default*",
+      "${local.arn_rds}:subgrp:default*",
+    ]
+  }
+
+  # Que Aurora cree su contraseña. Sin GetSecretValue: GitHub no puede leerla
+  statement {
+    sid       = "AuroraContrasena"
+    actions   = ["secretsmanager:CreateSecret", "secretsmanager:TagResource", "secretsmanager:DescribeSecret"]
+    resources = [local.arn_secreto]
+  }
+
+  statement {
+    sid       = "AuroraClave"
+    actions   = ["kms:DescribeKey"]
+    resources = ["arn:aws:kms:${var.region}:${local.cuenta}:key/*"]
+  }
+
+  # Rol que AWS necesita la primera vez que se usa RDS en la cuenta
+  statement {
+    sid       = "AuroraRolDeServicio"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:aws:iam::${local.cuenta}:role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["rds.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "Ecs"
+    actions   = ["ecs:*"]
+    resources = [local.arn_ecs]
+  }
+
+  # Los dos roles de ECS los crea este bootstrap: GitHub solo puede entregarlos a ECS
+  statement {
+    sid       = "EcsPassRole"
+    actions   = ["iam:PassRole", "iam:GetRole"]
+    resources = [aws_iam_role.ecs_infraestructura.arn, aws_iam_role.ecs_ejecucion.arn]
+
+    condition {
+      test     = "StringEqualsIfExists"
+      variable = "iam:PassedToService"
+      values   = ["ecs.amazonaws.com", "ecs-tasks.amazonaws.com"]
+    }
+  }
+
   statement {
     sid       = "Ecr"
     actions   = ["ecr:*"]
@@ -163,7 +259,7 @@ data "aws_iam_policy_document" "despliegue" {
   statement {
     sid       = "Logs"
     actions   = ["logs:*"]
-    resources = [local.arn_logs]
+    resources = [local.arn_logs, local.arn_logs_ecs]
   }
 
   statement {
@@ -212,7 +308,7 @@ data "aws_iam_policy_document" "despliegue" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["lambda.amazonaws.com", "states.amazonaws.com", "scheduler.amazonaws.com"]
+      values   = ["lambda.amazonaws.com", "states.amazonaws.com", "scheduler.amazonaws.com", "ecs-tasks.amazonaws.com"]
     }
   }
 }
@@ -221,6 +317,50 @@ resource "aws_iam_role_policy" "despliegue" {
   name   = "desplegar-pipeline"
   role   = aws_iam_role.despliegue.id
   policy = data.aws_iam_policy_document.despliegue.json
+}
+
+# --- Web (ECS Express Mode) --------------------------------------------------------------
+# Roles que AWS exige para publicar la web. Están aquí, y no en terraform/, porque el de
+# infraestructura gestiona balanceadores y red: así no hay que ampliar el límite de permisos.
+
+data "aws_iam_policy_document" "asumir_ecs" {
+  for_each = toset(["ecs.amazonaws.com", "ecs-tasks.amazonaws.com"])
+
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = [each.key]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.cuenta]
+    }
+  }
+}
+
+resource "aws_iam_role" "ecs_infraestructura" {
+  name               = "taller-b7-ecs-infraestructura"
+  assume_role_policy = data.aws_iam_policy_document.asumir_ecs["ecs.amazonaws.com"].json
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_infraestructura" {
+  role       = aws_iam_role.ecs_infraestructura.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices"
+}
+
+# Descargar la imagen de ECR y escribir los registros
+resource "aws_iam_role" "ecs_ejecucion" {
+  name               = "taller-b7-ecs-ejecucion"
+  assume_role_policy = data.aws_iam_policy_document.asumir_ecs["ecs-tasks.amazonaws.com"].json
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_ejecucion" {
+  role       = aws_iam_role.ecs_ejecucion.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
 # --- Límite de permisos -----------------------------------------------------------------
@@ -259,6 +399,22 @@ data "aws_iam_policy_document" "limite" {
     sid       = "Encadenar"
     actions   = ["lambda:InvokeFunction", "states:StartExecution"]
     resources = [local.arn_lambdas, local.arn_estados]
+  }
+
+  # Consultar y cargar la base de datos con la Data API
+  statement {
+    sid = "BaseDatos"
+    actions = [
+      "rds-data:ExecuteStatement", "rds-data:BatchExecuteStatement", "rds-data:BeginTransaction",
+      "rds-data:CommitTransaction", "rds-data:RollbackTransaction",
+    ]
+    resources = [local.arn_aurora]
+  }
+
+  statement {
+    sid       = "BaseDatosContrasena"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [local.arn_secreto]
   }
 }
 
@@ -303,12 +459,23 @@ data "aws_iam_policy_document" "equipo" {
     resources = [local.arn_lambdas, local.arn_estados, local.arn_ejecucion, local.arn_logs, "${local.arn_logs}:*"]
   }
 
+  # Consultar la base de datos y la web para depurar
+  statement {
+    sid = "BaseDatosYWeb"
+    actions = [
+      "rds-data:ExecuteStatement", "secretsmanager:GetSecretValue", "ecs:Describe*", "ecs:List*",
+      "logs:DescribeLogStreams", "logs:GetLogEvents", "logs:FilterLogEvents",
+    ]
+    resources = [local.arn_aurora, local.arn_secreto, local.arn_ecs, local.arn_logs_ecs, "${local.arn_logs_ecs}:*"]
+  }
+
   # Listados que necesita la consola; no admiten limitarse a un recurso
   statement {
     sid = "ListarEnConsola"
     actions = [
       "s3:ListAllMyBuckets", "lambda:ListFunctions", "states:ListStateMachines", "logs:DescribeLogGroups",
       "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles", "cloudwatch:GetMetricData",
+      "rds:DescribeDBClusters", "rds:DescribeDBInstances", "ecs:ListClusters",
     ]
     resources = ["*"]
   }
