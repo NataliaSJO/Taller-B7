@@ -13,9 +13,8 @@ Devuelve el resumen de `extraer_kids`:
      "claves": ["extraction/<prefijo>/<fecha>/<slug>_datos_fundamentales.json", ...], "fallos": [...]}
 """
 
-from extractor_kid import extraer_kids
-
 from common import almacenamiento_s3 as alm
+from structured_output.extractor_kid import extraer_kids
 
 
 def handler(event, context):

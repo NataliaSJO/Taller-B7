@@ -68,6 +68,24 @@ python structured_output/extractor_kid.py --prefijo azvalor
 
 ## Decisiones
 
+La conversión contrasta las reparaciones del Markdown con las líneas del PDF (incluido
+el texto recuperado por OCR): reúne palabras partidas entre celdas, limpia marcas y
+recoloca las frases de comisión de salida de Cobas sin cambiar sus importes ni excepciones.
+Los ISIN fragmentados solo se unen si aparecen en el PDF y su dígito de control es válido.
+El Markdown completo se guarda en S3; la extracción omite el anexo histórico de Cobas
+cuando reconoce su cabecera después de «Otros datos de interés».
+
+Para verificar un corpus local sin AWS ni llamadas a IA:
+
+```powershell
+python -m pdf_markdown.auditar_corpus .cache/corpus/download .cache/auditoria
+```
+
+El informe `.cache/auditoria/informe.json` comprueba la conservación de caracteres
+(sin marcas ni separadores), los ISIN y que una segunda normalización no cambie el
+resultado. Los documentos y la caché de OCR no se versionan. El recorte reduce caracteres
+de entrada, pero no equivale por sí solo a un porcentaje de ahorro en tokens o dinero.
+
 | Decisión | Motivo |
 |---|---|
 | Un fichero por gestora | Varias personas trabajan a la vez sin conflictos y una web que cambia no afecta a las demás |

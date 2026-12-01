@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements.txt --target 
 RUN PYTHONPATH="${LAMBDA_TASK_ROOT}" python -c "from rapidocr import RapidOCR; RapidOCR()"
 
 COPY common/ ${LAMBDA_TASK_ROOT}/common/
-COPY pdf_markdown/pdf_a_markdown.py pdf_markdown/app.py ${LAMBDA_TASK_ROOT}/
+COPY pdf_markdown/pdf_a_markdown.py pdf_markdown/normalizacion.py ${LAMBDA_TASK_ROOT}/pdf_markdown/
+COPY pdf_markdown/app.py ${LAMBDA_TASK_ROOT}/
 
 CMD ["app.handler"]

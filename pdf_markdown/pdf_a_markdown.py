@@ -26,6 +26,7 @@ import pymupdf4llm
 # Raíz del repo en el path para poder importar el paquete común al ejecutar el script directamente
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import almacenamiento_s3 as alm
+from pdf_markdown.normalizacion import normalizar_markdown
 
 # Modos de OCR de la línea de comandos -> argumentos de pymupdf4llm.to_markdown
 MODOS_OCR = {
@@ -98,7 +99,7 @@ def pdf_a_markdown(contenido_pdf: bytes, modo_ocr: str = "auto", idioma: str = "
             show_progress=False,
             **MODOS_OCR[modo_ocr],
         )
-        return normalizar_tablas_escenarios(markdown, doc)
+        return normalizar_markdown(normalizar_tablas_escenarios(markdown, doc), doc)
 
 
 def convertir_pdfs(

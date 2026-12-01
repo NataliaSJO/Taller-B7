@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 # Raíz del repo en el path para poder importar el paquete común al ejecutar el script directamente
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import almacenamiento_s3 as alm
+from structured_output.preparacion import texto_para_extraccion
 
 # En Lambda los define Terraform (variables modelo y region)
 MODELO = os.environ.get("MODELO_BEDROCK", "global.openai.gpt-6-luna")
@@ -123,6 +124,7 @@ def verificar_evidencias(datos: DatosKID, texto: str) -> dict[str, bool]:
 
 
 def extraer(model_with_structure, texto: str) -> DatosKID:
+    texto = texto_para_extraccion(texto)
     return model_with_structure.invoke(
         "Extrae los datos de este documento KID (en formato Markdown). Para cada campo, rellena también su campo "
         "'_evidencia' con el fragmento copiado literalmente del texto (sin la marca Markdown) de donde sale el dato. "
