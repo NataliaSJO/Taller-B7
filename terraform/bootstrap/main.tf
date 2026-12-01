@@ -177,6 +177,16 @@ data "aws_iam_policy_document" "despliegue" {
   }
 
   statement {
+    sid = "AuroraRed"
+    actions = [
+      "ec2:CreateSecurityGroup", "ec2:DeleteSecurityGroup", "ec2:CreateTags",
+      "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
+      "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
     sid     = "Aurora"
     actions = ["rds:*"]
     resources = [
@@ -186,6 +196,8 @@ data "aws_iam_policy_document" "despliegue" {
       "${local.arn_rds}:cluster-snapshot:${var.proyecto}-*",
     ]
   }
+
+  # El límite de permisos debe permitir los recursos que Terraform crea para Aurora.
 
   # Crear el clúster exige permiso también sobre los grupos por defecto que usa
   statement {
@@ -415,6 +427,45 @@ data "aws_iam_policy_document" "limite" {
     sid       = "BaseDatosContrasena"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [local.arn_secreto]
+  }
+
+  # Terraform debe poder crear y mantener el clúster Aurora y su secreto.
+  statement {
+    sid     = "AuroraEnLimite"
+    actions = ["rds:*"]
+    resources = [
+      local.arn_aurora,
+      "${local.arn_rds}:db:${var.proyecto}-*",
+      "${local.arn_rds}:subgrp:${var.proyecto}-*",
+      "${local.arn_rds}:cluster-snapshot:${var.proyecto}-*",
+    ]
+  }
+
+  statement {
+    sid     = "AuroraGruposPorDefectoEnLimite"
+    actions = ["rds:CreateDBCluster", "rds:CreateDBInstance", "rds:ModifyDBCluster", "rds:ModifyDBInstance"]
+    resources = [
+      "${local.arn_rds}:cluster-pg:default*",
+      "${local.arn_rds}:pg:default*",
+      "${local.arn_rds}:og:default*",
+      "${local.arn_rds}:subgrp:default*",
+    ]
+  }
+
+  statement {
+    sid       = "AuroraSecretoEnLimite"
+    actions   = ["secretsmanager:CreateSecret", "secretsmanager:TagResource", "secretsmanager:DescribeSecret"]
+    resources = [local.arn_secreto]
+  }
+
+  statement {
+    sid = "AuroraRedEnLimite"
+    actions = [
+      "ec2:CreateSecurityGroup", "ec2:DeleteSecurityGroup", "ec2:CreateTags",
+      "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
+      "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
+    ]
+    resources = ["*"]
   }
 }
 

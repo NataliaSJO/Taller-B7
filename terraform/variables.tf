@@ -13,7 +13,13 @@ variable "proyecto" {
 variable "modelo" {
   description = "Perfil de inferencia de Bedrock que usa la etapa 3."
   type        = string
-  default     = "global.openai.gpt-6-luna"
+  default     = "mistral.ministral-3-14b-instruct"
+}
+
+variable "bedrock_region" {
+  description = "Región donde se invoca Bedrock; puede diferir de la región del pipeline."
+  type        = string
+  default     = "eu-west-1"
 }
 
 variable "etiquetas_imagen" {
@@ -58,4 +64,28 @@ variable "dias_retencion_logs" {
   description = "Días que se conservan los logs de las Lambdas y de Step Functions en CloudWatch."
   type        = number
   default     = 30
+}
+
+variable "database_name" {
+  description = "Nombre de la base de datos de Aurora PostgreSQL."
+  type        = string
+  default     = "fondos"
+}
+
+variable "database_username" {
+  description = "Usuario maestro de Aurora; la contraseña se guarda en Secrets Manager."
+  type        = string
+  default     = "postgres"
+}
+
+variable "database_min_acu" {
+  description = "Capacidad mínima de Aurora Serverless v2."
+  type        = number
+  default     = 0
+}
+
+variable "database_max_acu" {
+  description = "Capacidad máxima de Aurora Serverless v2."
+  type        = number
+  default     = 1
 }

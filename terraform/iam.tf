@@ -29,7 +29,8 @@ resource "aws_iam_role_policy_attachment" "lambda_logs" {
 data "aws_iam_policy_document" "lambda" {
   for_each = local.etapas
 
-  # head_bucket y listado de carpetas. ListBucket también hace que head_object devuelva 404 (y no 403)
+  # head_bucket y listado de carpetas. ListBucket también hace que head_object devuelva 404 (y no 403).
+  # Sin condición s3:prefix: head_bucket y head_object no la envían y AWS los denegaría
   statement {
     sid       = "ListarBucket"
     actions   = ["s3:ListBucket"]
@@ -45,10 +46,31 @@ data "aws_iam_policy_document" "lambda" {
     }
   }
 
-  statement {
-    sid       = "EscribirEtapa"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${aws_s3_bucket.datos.arn}/${each.value.escribe}/*"]
+  dynamic "statement" {
+    for_each = each.value.escribe != null ? [1] : []
+    content {
+      sid       = "EscribirEtapa"
+      actions   = ["s3:GetObject", "s3:PutObject"]
+      resources = ["${aws_s3_bucket.datos.arn}/${each.value.escribe}/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "database" ? [1] : []
+    content {
+      sid       = "CargarAurora"
+      actions   = ["rds-data:ExecuteStatement"]
+      resources = [aws_rds_cluster.database.arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "database" ? [1] : []
+    content {
+      sid       = "LeerSecretoAurora"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [aws_rds_cluster.database.master_user_secret[0].secret_arn]
+    }
   }
 
   dynamic "statement" {

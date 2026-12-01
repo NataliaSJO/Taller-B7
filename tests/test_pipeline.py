@@ -131,7 +131,23 @@ def test_todos_los_campos_del_kid_admiten_null():
         "periodo_mantenimiento_anios", "gastos_corrientes_pct", "costes_entrada_pct", "costes_salida_pct",
     }
     assert anexo_a <= set(datos)
-    assert "required" not in extractor_kid.DatosKID.model_json_schema()
+    # El modelo debe responder todos los campos, pero todos admiten null
+    esquema = extractor_kid.DatosKID.model_json_schema()
+    assert esquema["required"] == list(esquema["properties"])
+    assert all({"type": "null"} in campo["anyOf"] for campo in esquema["properties"].values())
+
+
+def test_el_prompt_describe_todos_los_campos():
+    recibido = []
+
+    class Modelo:
+        def invoke(self, prompt):
+            recibido.append(prompt)
+
+    extractor_kid.extraer(Modelo(), "TEXTO DEL KID")
+    assert recibido[0].endswith("TEXTO DEL KID")
+    for nombre, campo in extractor_kid.DatosKID.model_fields.items():
+        assert f"- {nombre}: {campo.description}" in recibido[0]
 
 
 @pytest.mark.parametrize("campos", [{"sri": 0}, {"sri": 8}, {"isin": "ES123"}])
