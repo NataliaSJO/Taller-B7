@@ -16,6 +16,7 @@ Uso:
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -34,15 +35,70 @@ MODOS_OCR = {
 }
 
 
+def normalizar_tablas_escenarios(markdown: str, doc: pymupdf.Document) -> str:
+    """Recupera filas de ancho completo solo si coinciden con líneas del PDF.
+
+    No modifica tablas desconocidas ni intenta adivinar texto en páginas escaneadas.
+    Los datos de los escenarios se conservan literalmente.
+    """
+    lineas_pdf = {
+        " ".join("".join(span["text"] for span in linea["spans"]).split())
+        for pagina in doc
+        for bloque in pagina.get_text("dict")["blocks"]
+        for linea in bloque.get("lines", [])
+    }
+
+    def compacto(texto: str) -> str:
+        return re.sub(r"\s+", "", texto)
+
+    def recuperar(texto: str) -> str | None:
+        candidatas = [linea for linea in lineas_pdf if compacto(linea) == compacto(texto)]
+        return candidatas[0] if len(candidatas) == 1 else None
+
+    def corregir(coincidencia: re.Match) -> str:
+        tabla = coincidencia.group()
+        filas = tabla.splitlines()
+        celdas = [[celda.strip() for celda in fila.strip()[1:-1].split("|")] for fila in filas]
+        if len(celdas) < 6 or any(len(fila) != 3 for fila in celdas):
+            return tabla
+        if not (celdas[0][0].startswith("Periodo de mantenimiento")
+                and celdas[2][0] == "Escenarios"
+                and all("salida" in celda for celda in celdas[2][1:])
+                and celdas[3][0].startswith("MÍNIMO:")):
+            return tabla
+        if not all(re.fullmatch(r":?-{3,}:?", celda) for celda in celdas[1]):
+            return tabla
+
+        # La inversión puede estar intercalada en la primera celda del título.
+        partes = [parte.strip() for celda in celdas[0] for parte in re.split(r"<br\s*/?>", celda)]
+        inversiones = [parte for parte in partes if parte.startswith("Inversión:")]
+        if len(inversiones) != 1:
+            return tabla
+        inversion = recuperar(inversiones[0])
+        periodo = recuperar("".join(parte for parte in partes if parte != inversiones[0]))
+        minimo = recuperar("".join(celdas[3]))
+        aviso = recuperar("".join(celdas[4]))
+        if not (periodo and inversion and minimo and aviso and aviso.startswith("Podría perder")):
+            return tabla
+
+        return (
+            f"{periodo}\n\n{inversion}\n\n{minimo}\n{aviso}\n\n"
+            + "\n".join([filas[2], filas[1], *filas[5:]]) + "\n"
+        )
+
+    return re.sub(r"(?:^\|[^\n]*\|[ \t]*(?:\n|$))+", corregir, markdown, flags=re.MULTILINE)
+
+
 def pdf_a_markdown(contenido_pdf: bytes, modo_ocr: str = "auto", idioma: str = "spa") -> str:
     """Convierte un PDF (en memoria) a texto Markdown."""
     with pymupdf.open(stream=contenido_pdf, filetype="pdf") as doc:
-        return pymupdf4llm.to_markdown(
+        markdown = pymupdf4llm.to_markdown(
             doc,
             ocr_language=idioma,
             show_progress=False,
             **MODOS_OCR[modo_ocr],
         )
+        return normalizar_tablas_escenarios(markdown, doc)
 
 
 def convertir_pdfs(
