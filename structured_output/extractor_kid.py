@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import almacenamiento_s3 as alm
 
 # En Lambda los define Terraform (variables modelo y region)
-MODELO = os.environ.get("MODELO_BEDROCK", "global.moonshotai.kimi-k3.1")
+MODELO = os.environ.get("MODELO_BEDROCK", "global.openai.gpt-6-luna")
 REGION_BEDROCK = os.environ.get("AWS_REGION", "eu-west-3")
 TIPO_KID = "datos_fundamentales"
 
@@ -47,17 +47,18 @@ def evidencia(campo: str) -> Optional[str]:
     return Field(None, description=f"Evidencia de '{campo}'. {DESCRIPCION_EVIDENCIA}")
 
 
+# Todos los campos admiten null: uno obligatorio empujaría al modelo a inventarlo (Anexo A).
 class DatosKID(BaseModel):
     """Datos fundamentales de un fondo de inversión, cada uno con su evidencia literal."""
 
-    isin: str = Field(
-        ...,
+    isin: Optional[str] = Field(
+        None,
         description="Código ISIN de la clase (12 caracteres)",
         pattern=r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
     )
     isin_evidencia: Optional[str] = evidencia("isin")
 
-    nombre_producto: str = Field(..., description="Nombre del fondo tal y como aparece en el KID")
+    nombre_producto: Optional[str] = Field(None, description="Nombre del fondo tal y como aparece en el KID")
     nombre_producto_evidencia: Optional[str] = evidencia("nombre_producto")
 
     nombre_clase: Optional[str] = Field(
@@ -65,7 +66,7 @@ class DatosKID(BaseModel):
     )
     nombre_clase_evidencia: Optional[str] = evidencia("nombre_clase")
 
-    gestora: str = Field(..., description="Productor del PRIIP / sociedad gestora")
+    gestora: Optional[str] = Field(None, description="Productor del PRIIP / sociedad gestora")
     gestora_evidencia: Optional[str] = evidencia("gestora")
 
     fecha_documento: Optional[date] = Field(
@@ -73,7 +74,7 @@ class DatosKID(BaseModel):
     )
     fecha_documento_evidencia: Optional[str] = evidencia("fecha_documento")
 
-    sri: int = Field(..., ge=1, le=7, description="Indicador resumido de riesgo (SRI), de 1 a 7")
+    sri: Optional[int] = Field(None, ge=1, le=7, description="Indicador resumido de riesgo (SRI), de 1 a 7")
     sri_evidencia: Optional[str] = evidencia("sri")
 
     periodo_mantenimiento_anios: Optional[float] = Field(
@@ -124,7 +125,8 @@ def verificar_evidencias(datos: DatosKID, texto: str) -> dict[str, bool]:
 def extraer(model_with_structure, texto: str) -> DatosKID:
     return model_with_structure.invoke(
         "Extrae los datos de este documento KID (en formato Markdown). Para cada campo, rellena también su campo "
-        "'_evidencia' con el fragmento copiado literalmente del texto (sin la marca Markdown) de donde sale el dato.\n\n"
+        "'_evidencia' con el fragmento copiado literalmente del texto (sin la marca Markdown) de donde sale el dato. "
+        "Si un dato no aparece en el documento, deja null el campo y su evidencia: no lo deduzcas ni lo inventes.\n\n"
         f"{texto}"
     )
 

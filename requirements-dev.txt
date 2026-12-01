@@ -4,3 +4,4 @@ ruff
 requests
 lxml
 boto3
+pydantic

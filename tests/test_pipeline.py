@@ -2,15 +2,20 @@
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from lxml import html
+from pydantic import ValidationError
 
 RAIZ = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(RAIZ), str(RAIZ / "webscrapper")]
+sys.path[:0] = [str(RAIZ), str(RAIZ / "webscrapper"), str(RAIZ / "structured_output")]
+# Las pruebas no llaman al modelo: basta con un sustituto de la librería
+sys.modules.setdefault("langchain_aws", SimpleNamespace(ChatBedrockConverse=None))
 
 import base
 import descargar_kids
+import extractor_kid
 import gestora_azvalor
 import gestora_bestinver
 import gestora_cobas
@@ -108,3 +113,20 @@ def test_fecha_y_bucket():
         alm.comprobar_fecha("30/11/2026")
     with pytest.raises(alm.ErrorEtapa, match="falta el bucket"):
         alm.conectar("")
+
+
+def test_todos_los_campos_del_kid_admiten_null():
+    datos = extractor_kid.DatosKID().model_dump()
+    assert all(valor is None for valor in datos.values())
+    anexo_a = {
+        "isin", "nombre_producto", "nombre_clase", "gestora", "fecha_documento", "sri",
+        "periodo_mantenimiento_anios", "gastos_corrientes_pct", "costes_entrada_pct", "costes_salida_pct",
+    }
+    assert anexo_a <= set(datos)
+    assert "required" not in extractor_kid.DatosKID.model_json_schema()
+
+
+@pytest.mark.parametrize("campos", [{"sri": 0}, {"sri": 8}, {"isin": "ES123"}])
+def test_el_esquema_rechaza_valores_imposibles(campos):
+    with pytest.raises(ValidationError):
+        extractor_kid.DatosKID(**campos)

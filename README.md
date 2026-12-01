@@ -10,9 +10,9 @@ Parte del [repositorio de referencia del curso](https://github.com/Ardark27/pipe
 
 | Fase del enunciado | Estado | Dónde |
 |---|---|---|
-| 1. Captura | Azvalor y Cobas descargados en AWS (27 KID); Bestinver lista 22 | `webscrapper/` |
+| 1. Captura | Completa: 49 KID de 3 gestoras, descargados en AWS | `webscrapper/` |
 | 2. Almacenamiento en S3 | Desplegado y con los PDF | `terraform/s3.tf` |
-| 3. Extracción con IA | Desplegada, sin ejecutar; código heredado de la referencia | `pdf_markdown/`, `structured_output/` |
+| 3. Extracción con IA | Probada con un KID de cada gestora; falta extraer los 49 | `pdf_markdown/`, `structured_output/` |
 | 4. PostgreSQL | **Pendiente** | |
 | 5. API | **Pendiente** | |
 | 6. Aplicación web | **Pendiente** | |
