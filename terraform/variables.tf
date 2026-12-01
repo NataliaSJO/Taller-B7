@@ -13,7 +13,7 @@ variable "proyecto" {
 variable "modelo" {
   description = "Perfil de inferencia de Bedrock que usa la etapa 3."
   type        = string
-  default     = "global.moonshotai.kimi-k3.1"
+  default     = "global.openai.gpt-6-luna"
 }
 
 variable "etiquetas_imagen" {
@@ -33,7 +33,7 @@ variable "etiquetas_imagen" {
 variable "programacion" {
   description = "Expresión de EventBridge Scheduler con la que se lanza el pipeline completo."
   type        = string
-  default     = "cron(0 9 15 * ? *)" # día 15 de cada mes a las 9:00
+  default     = "cron(0 9 28 * ? *)" # día 28 de cada mes a las 9:00
 }
 
 variable "zona_horaria" {
