@@ -86,6 +86,12 @@ El informe `.cache/auditoria/informe.json` comprueba la conservación de caracte
 resultado. Los documentos y la caché de OCR no se versionan. El recorte reduce caracteres
 de entrada, pero no equivale por sí solo a un porcentaje de ahorro en tokens o dinero.
 
+Las etapas 2 y 3 no repiten trabajo: cada Markdown guarda en sus metadatos de S3 el SHA-256 del
+PDF y la versión de la conversión, y cada JSON el SHA-256 del Markdown, el modelo y la versión
+de la extracción. La versión es una huella del propio código, así que un cambio en la conversión
+o en el prompt regenera solo lo afectado sin tocar nada más; `sobrescribir` fuerza la repetición.
+La evidencia de cada dato se busca ignorando espacios, marcas y separadores de tabla.
+
 | Decisión | Motivo |
 |---|---|
 | Un fichero por gestora | Varias personas trabajan a la vez sin conflictos y una web que cambia no afecta a las demás |

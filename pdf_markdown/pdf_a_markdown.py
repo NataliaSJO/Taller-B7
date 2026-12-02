@@ -12,7 +12,10 @@ Uso:
     python pdf_a_markdown.py bestinfond_datos_fundamentales.pdf   # solo esos ficheros
     python pdf_a_markdown.py --claves download/bestinver/20261119/bestinfond_datos_fundamentales.pdf
     python pdf_a_markdown.py --ocr siempre            # fuerza el OCR en todas las páginas
-    python pdf_a_markdown.py --sobrescribir           # regenera los .md que ya existan
+    python pdf_a_markdown.py --sobrescribir           # regenera los .md aunque estén al día
+
+Un .md se reutiliza si se generó a partir del mismo PDF (SHA-256) y con la misma versión de la
+conversión (huella de este código, de pymupdf4llm y de las opciones de OCR).
 """
 
 import argparse
@@ -27,6 +30,11 @@ import pymupdf4llm
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common import almacenamiento_s3 as alm
 from pdf_markdown.normalizacion import normalizar_markdown
+
+# Si cambia este código o la librería, los .md existentes se regeneran solos
+VERSION_CONVERSION = alm.huella_codigo(
+    [Path(__file__), Path(__file__).with_name("normalizacion.py")], pymupdf4llm.__version__
+)
 
 # Modos de OCR de la línea de comandos -> argumentos de pymupdf4llm.to_markdown
 MODOS_OCR = {
@@ -119,6 +127,7 @@ def convertir_pdfs(
     (la salida de la etapa 1); no se pueden usar los dos a la vez.
     Devuelve un resumen con los convertidos, omitidos y fallos, y en `claves` los .md listos
     (convertidos y omitidos), que es el evento de entrada de la etapa 3 (`extraer_kids`).
+    Se omiten los .md al día (mismo PDF y misma versión de la conversión), salvo con `sobrescribir`.
     """
     if modo_ocr not in MODOS_OCR:
         raise ValueError(f"modo de OCR no válido '{modo_ocr}', opciones: {', '.join(MODOS_OCR)}")
@@ -146,23 +155,28 @@ def convertir_pdfs(
     if not claves_pdf:
         raise alm.ErrorEtapa(f"no se ha encontrado ningún PDF que convertir en s3://{bucket}/{origen}/")
 
-    ya_existentes = set() if sobrescribir else set(alm.listar_claves(s3, bucket, destino, ".md"))
+    version = alm.huella_codigo([], VERSION_CONVERSION, modo_ocr, idioma)
 
     convertidos, omitidos, fallos = [], [], []
     for i, clave_pdf in enumerate(claves_pdf, 1):
         nombre = PurePosixPath(clave_pdf).name
         clave_md = f"{destino}/{PurePosixPath(clave_pdf).stem}.md"
-        if clave_md in ya_existentes:
-            print(f"[{i}/{len(claves_pdf)}] {nombre}: ya existe el .md, se omite")
-            omitidos.append(clave_md)
-            continue
-        print(f"[{i}/{len(claves_pdf)}] {nombre} -> s3://{bucket}/{clave_md}")
         try:
-            markdown = pdf_a_markdown(alm.leer(s3, bucket, clave_pdf), modo_ocr, idioma)
+            # El SHA-256 del PDF lo guarda la etapa 1 al descargarlo
+            huella_pdf = (alm.metadatos(s3, bucket, clave_pdf) or {}).get("sha256")
+            if not sobrescribir and huella_pdf and alm.al_dia(
+                s3, bucket, clave_md, {"pdf-sha256": huella_pdf, "version-conversion": version}
+            ):
+                print(f"[{i}/{len(claves_pdf)}] {nombre}: el .md está al día, se omite")
+                omitidos.append(clave_md)
+                continue
+            print(f"[{i}/{len(claves_pdf)}] {nombre} -> s3://{bucket}/{clave_md}")
+            contenido = alm.leer(s3, bucket, clave_pdf)
+            markdown = pdf_a_markdown(contenido, modo_ocr, idioma)
             alm.escribir(
                 s3, bucket, clave_md, markdown.encode("utf-8"),
                 "text/markdown; charset=utf-8",
-                {"pdf-origen": clave_pdf},
+                {"pdf-origen": clave_pdf, "pdf-sha256": alm.sha256(contenido), "version-conversion": version},
             )
             convertidos.append(clave_md)
         except Exception as error:  # un PDF corrupto o un fallo de S3 no debe parar el resto
@@ -171,7 +185,7 @@ def convertir_pdfs(
 
     print("\nResumen:")
     print(f"  Convertidos y subidos: {len(convertidos)}")
-    print(f"  Omitidos (ya existían): {len(omitidos)}")
+    print(f"  Omitidos (al día): {len(omitidos)}")
     print(f"  Fallos: {len(fallos)}")
     for fallo in fallos:
         print(f"    - {fallo['fichero']}: {fallo['error']}")
@@ -201,7 +215,7 @@ def main() -> int:
     parser.add_argument("--ocr", choices=MODOS_OCR, default="auto", help="Uso del OCR (por defecto auto)")
     parser.add_argument("--idioma", default="spa", help="Idioma del OCR para Tesseract (por defecto spa)")
     parser.add_argument(
-        "--sobrescribir", action="store_true", help="Regenera los .md aunque ya existan"
+        "--sobrescribir", action="store_true", help="Regenera los .md aunque estén al día"
     )
     args = parser.parse_args()
     if args.ficheros and args.claves:

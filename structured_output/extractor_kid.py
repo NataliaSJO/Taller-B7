@@ -10,6 +10,10 @@ Uso:
     python extractor_kid.py --todos                       # todos los KID de la carpeta
     python extractor_kid.py --fecha 20261119              # una fecha concreta
     python extractor_kid.py --claves markdown/bestinver/20261119/bestinfond_datos_fundamentales.md
+    python extractor_kid.py --sobrescribir                # vuelve a llamar al modelo aunque estén al día
+
+Un JSON se reutiliza, sin llamar al modelo, si se generó a partir del mismo Markdown (SHA-256),
+con el mismo modelo y con la misma versión de la extracción (huella de este código).
 """
 
 import argparse
@@ -17,6 +21,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Optional
@@ -35,6 +40,8 @@ MODELO = os.environ.get("MODELO_BEDROCK", "mistral.ministral-3-14b-instruct")
 # el pipeline en París y llamar al modelo Ministral disponible en Irlanda.
 REGION_BEDROCK = os.environ.get("BEDROCK_REGION", os.environ.get("AWS_REGION", "eu-west-3"))
 TIPO_KID = "datos_fundamentales"
+# Si cambia este código (prompt, esquema o recorte), los JSON existentes se regeneran solos
+VERSION_EXTRACCION = alm.huella_codigo([Path(__file__), Path(__file__).with_name("preparacion.py")])
 # Un KID ocupa unos 500 tokens de salida; el tope evita pagar respuestas que no terminan
 MAX_TOKENS = 3000
 
@@ -116,13 +123,15 @@ class DatosKID(BaseModel):
 
 
 def normalizar(texto: str) -> str:
-    """Quita la marca Markdown y colapsa espacios para comparar fragmentos con el documento.
+    """Deja solo letras, números y los signos «%», «,» y «.» para comparar fragmentos con el documento.
 
-    Se eliminan todos los espacios porque el OCR y el formato Markdown parten a veces las
-    palabras (p. ej. «adqui ~~r~~ i ~~r~~»).
+    El OCR y las tablas en Markdown parten palabras y frases con espacios, marcas, separadores
+    de celda o etiquetas (p. ej. «adqui ~~r~~ i ~~r~~», «funcionamiento<br>1,8 %», «Costes: 0 %»).
+    Se conservan los signos de los importes para no confundir 1,8 % con 18.
     """
-    texto = re.sub(r"[*_~`#|>]", "", texto)
-    return re.sub(r"\s+", "", texto).lower()
+    texto = unicodedata.normalize("NFKC", texto)
+    texto = re.sub(r"</?[a-zA-Z][^<>]{0,30}>", "", texto)
+    return re.sub(r"[^\w%,.]+|_", "", texto).lower()
 
 
 def verificar_evidencias(datos: DatosKID, texto: str) -> dict[str, bool]:
@@ -159,6 +168,7 @@ def extraer_kids(
     fondos: list[str] | None = None,
     todos: bool = False,
     claves: list[str] | None = None,
+    sobrescribir: bool = False,
 ) -> dict:
     """Extrae los datos de los KID en Markdown de markdown/<prefijo>/<fecha>/ y sube los JSON a extraction/.
 
@@ -166,7 +176,9 @@ def extraer_kids(
     indicados (slugs), con `todos` o sin indicar nada todos los de la carpeta o, con
     `claves`, los KID de esa lista de claves de S3 (la salida de la etapa 2; los .md que no son
     KID, como las fichas, se ignoran). `claves` no se puede combinar con `fondos` ni `todos`.
-    Devuelve un resumen con los JSON subidos (`claves`) y los fallos.
+    Los JSON al día (mismo Markdown, modelo y versión) se reutilizan sin llamar al modelo,
+    salvo con `sobrescribir`. Devuelve un resumen con los JSON listos en `claves` (extraídos y
+    reutilizados), que es el evento de entrada de la etapa 4 (carga en Aurora), y los fallos.
     """
     if claves is not None and (fondos or todos):
         raise ValueError("indica 'claves' o 'fondos'/'todos', no los dos")
@@ -203,7 +215,7 @@ def extraer_kids(
     )
     model_with_structure = model.with_structured_output(DatosKID, method="json_schema")
 
-    extraidos, fallos = [], []
+    extraidos, omitidos, fallos = [], [], []
     for i, clave_md in enumerate(claves_md, 1):
         nombre = PurePosixPath(clave_md).name
         clave_json = f"{destino}/{PurePosixPath(clave_md).stem}.json"
@@ -211,7 +223,13 @@ def extraer_kids(
         try:
             if not alm.existe(s3, bucket, clave_md):
                 raise FileNotFoundError(f"no existe s3://{bucket}/{clave_md}")
-            texto = alm.leer(s3, bucket, clave_md).decode("utf-8")
+            contenido = alm.leer(s3, bucket, clave_md)
+            huellas = {"md-sha256": alm.sha256(contenido), "modelo": MODELO, "version-extraccion": VERSION_EXTRACCION}
+            if not sobrescribir and alm.al_dia(s3, bucket, clave_json, huellas):
+                print("    el JSON está al día, no se llama al modelo")
+                omitidos.append(clave_json)
+                continue
+            texto = contenido.decode("utf-8")
             datos = extraer(model_with_structure, texto)
             verificacion = verificar_evidencias(datos, texto)
             resultado = {
@@ -224,7 +242,7 @@ def extraer_kids(
                 s3, bucket, clave_json,
                 json.dumps(resultado, ensure_ascii=False, indent=2).encode("utf-8"),
                 "application/json; charset=utf-8",
-                {"markdown-origen": clave_md},
+                {"markdown-origen": clave_md, **huellas},
             )
             print(f"    {datos.nombre_producto} ({datos.isin}), SRI {datos.sri}")
             for campo, encontrada in verificacion.items():
@@ -236,12 +254,13 @@ def extraer_kids(
 
     print("\nResumen:")
     print(f"  Extraídos y subidos: {len(extraidos)}")
+    print(f"  Omitidos (al día): {len(omitidos)}")
     print(f"  Fallos: {len(fallos)}")
     for fallo in fallos:
         print(f"    - {fallo['fichero']}: {fallo['error']}")
     return {
         "bucket": bucket, "prefijo": prefijo, "fecha": fecha, "origen": origen, "destino": destino,
-        "claves": extraidos, "fallos": fallos,
+        "claves": sorted(extraidos + omitidos), "extraidos": extraidos, "omitidos": omitidos, "fallos": fallos,
     }
 
 
@@ -259,12 +278,17 @@ def main() -> int:
         "--fecha", type=alm.fecha_valida,
         help="Carpeta de fecha AAAAMMDD (por defecto, la más reciente en markdown/)",
     )
+    parser.add_argument(
+        "--sobrescribir", action="store_true", help="Vuelve a llamar al modelo aunque el JSON esté al día"
+    )
     args = parser.parse_args()
     if args.claves and (args.fondos or args.todos):
         parser.error("indica --claves o fondos/--todos, no los dos")
 
     try:
-        resumen = extraer_kids(args.bucket, args.prefijo, args.fecha, args.fondos, args.todos, args.claves)
+        resumen = extraer_kids(
+            args.bucket, args.prefijo, args.fecha, args.fondos, args.todos, args.claves, args.sobrescribir
+        )
     except alm.ErrorEtapa as e:
         print(f"[error] {e}")
         return 1
