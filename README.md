@@ -1,6 +1,6 @@
 # Taller B7: del KID al dashboard en AWS
 
-Pipeline que captura los KID (documentos de datos fundamentales) de fondos de inversión, extrae sus datos con un modelo de Amazon Bedrock y los deja listos para una base de datos, una API y una web.
+Pipeline que captura los KID (documentos de datos fundamentales) de fondos de inversión, extrae sus datos con un modelo de Amazon Bedrock, los carga en Aurora PostgreSQL y los sirve con una API HTTP.
 
 Parte del [repositorio de referencia del curso](https://github.com/Ardark27/pipeline-fondos), que solo cubre Bestinver, y lo amplía a varias gestoras.
 
@@ -13,10 +13,10 @@ Parte del [repositorio de referencia del curso](https://github.com/Ardark27/pipe
 | 1. Captura | Completa: 49 KID de 3 gestoras, descargados en AWS | `webscrapper/` |
 | 2. Almacenamiento en S3 | Desplegado y con los PDF | `terraform/s3.tf` |
 | 3. Extracción con IA | Probada con un KID de cada gestora; falta extraer los 49 | `pdf_markdown/`, `structured_output/` |
-| 4. PostgreSQL | **Pendiente** | |
-| 5. API | **Pendiente** | |
+| 4. PostgreSQL | Aurora Serverless v2; etapa 4 de la Step Function, carga sin duplicados | `database/`, `terraform/database.tf` |
+| 5. API | FastAPI en Lambda con URL pública, solo lectura; documentación en `/docs` | `api/`, `terraform/api.tf` |
 | 6. Aplicación web | **Pendiente** | |
-| 7. Terraform y GitHub Actions | Desplegado para las fases 1 a 3 | `terraform/`, `.github/workflows/` |
+| 7. Terraform y GitHub Actions | Cubre las fases 1 a 5; cada merge en `main` despliega | `terraform/`, `.github/workflows/` |
 
 ## Arquitectura
 
@@ -24,13 +24,16 @@ Parte del [repositorio de referencia del curso](https://github.com/Ardark27/pipe
 EventBridge Scheduler (mensual, una ejecución por gestora)
         │
         ▼
-Step Functions: Descarga ──> Markdown (un PDF por invocación) ──> Extracción (Bedrock)
-                   │             │                                    │
-                   ▼             ▼                                    ▼
-S3:            download/      markdown/                          extraction/
-                                                                      │
-                                         pendiente:  PostgreSQL ──> API ──> web
+Step Functions: Descarga ──> Markdown (un PDF por invocación) ──> Extracción (Bedrock) ──> Carga
+                   │             │                                    │                    │
+                   ▼             ▼                                    ▼                    ▼
+S3:            download/      markdown/                          extraction/      Aurora PostgreSQL
+                                                                                           │
+                                                              API: Lambda + URL de función (FastAPI)
 ```
+
+Cada etapa es una Lambda con imagen Docker y devuelve un resumen (`bucket`, `prefijo`, `fecha`,
+`claves`, `fallos`) que es el evento de la siguiente. La API no es una etapa: responde a peticiones.
 
 Dentro de cada carpeta de S3 la ruta es `<gestora>/<AAAAMMDD>/<slug>_<tipo>`.
 
@@ -48,6 +51,48 @@ Azvalor y Cobas suman 27 documentos de 2 fuentes; el enunciado pide 15 de 2.
 
 Para añadir otra gestora: crear `webscrapper/gestora_<nombre>.py` con `listar_fondos` y `leer_documentos`, registrarla en `GESTORAS` (`webscrapper/descargar_kids.py`) y añadir una prueba.
 
+## Base de datos
+
+Una tabla, `fondos_kid` ([database/schema.sql](database/schema.sql)): una fila por documento con los
+campos del Anexo A, la trazabilidad (rutas del PDF, el Markdown y el JSON en S3, fecha de descarga y
+modelo) y el JSON completo de la extracción en `json_original`.
+
+| Decisión | Motivo |
+|---|---|
+| Clave primaria `nombre_fichero` e `INSERT ... ON CONFLICT DO UPDATE` | Procesar dos veces un documento actualiza su fila en vez de duplicarla |
+| Solo se sobrescribe con una descarga igual o más reciente | Recargar el histórico no pisa datos nuevos con antiguos |
+| Validación antes de cargar: SRI entre 1 y 7, números finitos, fecha del KID entre 2018 y la descarga | Un error de extracción queda en NULL con un aviso, no como dato falso |
+| RDS Data API | Ni la Lambda ni la API necesitan VPC ni contraseñas; la credencial está en Secrets Manager |
+| Aurora Serverless v2 con pausa automática (0 ACU) | Sin consultas no cuesta cómputo; despertar tarda unos segundos y el código lo reintenta |
+
+## API
+
+Lambda con URL de función que ejecuta FastAPI (con Mangum) y consulta Aurora con la RDS Data API.
+Solo admite GET; la URL sale de `terraform output url_api` y la documentación interactiva está en `<url>/docs`.
+
+| Ruta | Devuelve |
+|---|---|
+| `GET /fondos` | KID con filtros `fuente`, `gestora`, `isin`, `buscar`, `sri_min`, `sri_max`, `gastos_max`; `orden` (`nombre`, `gestora`, `sri`, `gastos`, `entrada`, `salida`, `mantenimiento`, `fecha`), `descendente`, `limite` (≤ 500) y `desplazamiento` |
+| `GET /fondos/{isin}` | KID más reciente del ISIN, con la frase literal de la que sale cada campo y si se encontró en el texto |
+| `GET /gestoras` | Por gestora: documentos, ISIN distintos, SRI medio, gastos corrientes medios y últimas fechas |
+| `GET /estadisticas` | Totales, reparto por SRI y porcentaje de KID en que se extrajo cada campo del Anexo A |
+| `GET /salud` | `{"estado": "ok"}` sin tocar la base de datos |
+
+```bash
+curl "$URL_API/fondos?fuente=cobas&sri_max=4&orden=gastos"
+curl "$URL_API/fondos/<ISIN>"
+```
+
+| Decisión | Motivo |
+|---|---|
+| Lambda con URL de función, no API Gateway ni ECS | Sin peticiones no cuesta nada y no hay límite de 29 s mientras Aurora despierta |
+| Data API en vez de conexión por VPC | La Lambda no necesita estar en la VPC ni manejar contraseñas; el rol solo puede `rds-data:ExecuteStatement` |
+| Valores del usuario siempre como parámetros; orden elegido de una lista cerrada | Evita inyección SQL |
+| Reintentos ante `DatabaseResumingException` y 503 con `Retry-After` si falla | Aurora se pausa sin uso y tarda unos segundos en despertar |
+| `Cache-Control: max-age=60` | Los datos cambian una vez al mes |
+
+Limitación: la consulta usa el secreto maestro de Aurora (el único que existe). El código solo lanza `SELECT`, pero un usuario de solo lectura en PostgreSQL sería la defensa en profundidad.
+
 ## Uso en local
 
 ```powershell
@@ -64,6 +109,10 @@ $env:BUCKET_DATOS = "taller-b7-fondos-datos-<id de cuenta>"
 python webscrapper/descargar_kids.py azvalor
 python pdf_markdown/pdf_a_markdown.py --prefijo azvalor
 python structured_output/extractor_kid.py --prefijo azvalor
+$env:AURORA_CLUSTER_ARN = "<terraform output aurora_cluster_arn>"
+$env:AURORA_SECRET_ARN  = "<terraform output aurora_secret_arn>"
+python database/cargar_extracciones.py                     # carga todo extraction/
+uvicorn api.app:app --reload                               # API en localhost:8000/docs
 ```
 
 ## Decisiones
@@ -106,4 +155,4 @@ La evidencia de cada dato se busca ignorando espacios, marcas y separadores de t
 
 ## Despliegue
 
-Cada merge en `main` construye las imágenes que hayan cambiado y ejecuta `terraform apply`. Mientras no se configure AWS, el despliegue se omite sin fallar. La configuración inicial está en [docs/PUESTA_EN_MARCHA.md](docs/PUESTA_EN_MARCHA.md).
+Cada merge en `main` construye las imágenes que hayan cambiado (etapas y API) y ejecuta `terraform apply`. Las URL de la entrega salen de `terraform output url_api`. Mientras no se configure AWS, el despliegue se omite sin fallar. La configuración inicial está en [docs/PUESTA_EN_MARCHA.md](docs/PUESTA_EN_MARCHA.md).

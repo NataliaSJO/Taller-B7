@@ -1,0 +1,4 @@
+# Dependencias de la imagen Lambda de la API (boto3 ya viene en la imagen base, pero se fija aquí)
+fastapi>=0.115
+mangum>=0.19
+boto3
