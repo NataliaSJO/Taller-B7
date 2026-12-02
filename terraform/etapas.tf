@@ -45,11 +45,11 @@ locals {
     }
   }
 
-  # Repositorios de ECR: uno por etapa y otro para la web, que es una Lambda pero no una etapa (web.tf).
+  # Repositorios de ECR: uno por etapa y otro por cada Lambda que no es una etapa (api.tf y web.tf).
   # La clave es la carpeta con el Dockerfile, igual que en etiquetas_imagen.sh.
   repositorios = merge(
     { for etapa, config in local.etapas : etapa => config.repositorio },
-    { web = "${var.proyecto}/web" },
+    { api = "${var.proyecto}/api", web = "${var.proyecto}/web" },
   )
 
   modelo_base = replace(var.modelo, "/^(global|eu|us)\\./", "")

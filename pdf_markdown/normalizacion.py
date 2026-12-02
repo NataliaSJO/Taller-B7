@@ -14,6 +14,113 @@ def compacto(texto: str) -> str:
     return re.sub(r"\s+|<br\s*/?>", "", sin_formato(texto))
 
 
+def reconstruir_fila(fila: str, lineas: set[str]) -> str:
+    """Reúne fragmentos entre columnas aunque haya otras líneas intercaladas.
+
+    Cada unión debe existir literalmente en una línea del PDF. Nunca reúne
+    importes; la primera unión exige una palabra partida, una etiqueta con ':'
+    o un título/aviso completo reconocido. Las continuaciones de esa frase
+    pueden cruzar espacios entre palabras.
+    """
+    celdas = [re.split(r"<br\s*/?>", celda) for celda in fila.split("|")]
+    fuentes = [(linea, re.sub(r"\s+", "", linea)) for linea in sorted(lineas)]
+    lineas_completas = {compacta for _, compacta in fuentes}
+    unidos = set()
+
+    def recuperar(texto):
+        clave = compacto(texto)
+        resultados = set()
+        for original, compacta in fuentes:
+            posicion = compacta.find(clave)
+            if posicion < 0:
+                continue
+            indices = [i for i, letra in enumerate(original) if not letra.isspace()]
+            resultados.add(original[indices[posicion]:indices[posicion + len(clave) - 1] + 1])
+        return next(iter(resultados)) if len(resultados) == 1 else None
+
+    cambio = True
+    while cambio:
+        cambio = False
+        for i in range(1, len(celdas) - 2):
+            for j in range(i + 1, len(celdas) - 1):
+                if any(any(fragmento.strip() for fragmento in celda) for celda in celdas[i + 1:j]):
+                    break
+                for a_idx, a_raw in enumerate(celdas[i]):
+                    a = sin_formato(a_raw).strip()
+                    if not a:
+                        continue
+                    for b_idx, b_raw in enumerate(celdas[j]):
+                        b = sin_formato(b_raw).strip()
+                        if not b or not re.search(r"[a-záéíóúñ]", a + b, re.IGNORECASE):
+                            continue
+                        recuperado = recuperar(a + b)
+                        if not recuperado:
+                            continue
+                        # Si el PDF tiene un espacio en la frontera, no hay palabra partida.
+                        frontera = len(compacto(a))
+                        indices = [k for k, letra in enumerate(recuperado) if not letra.isspace()]
+                        partido = (a[-1].isalpha() and b[0].isalpha()
+                                   and indices[frontera] == indices[frontera - 1] + 1)
+                        titulo_completo = (a.startswith((
+                            "Costes corrientes", "Costes recurrentes", "Costes accesorios",
+                            "Periodo de mantenimiento", "Costes únicos",
+                            "No hay una rentabilidad", "No hay un rendimiento",
+                            "MÍNIMO:", "Mínimo:", "Podría perder", "En caso de salida",
+                        )) and compacto(a + b) in lineas_completas)
+                        if not (partido or b == ":" or (i, a_idx) in unidos or titulo_completo):
+                            continue
+                        if not b[0].isalpha() and b != ":":
+                            continue
+                        celdas[i][a_idx] = recuperado
+                        celdas[j][b_idx] = ""
+                        unidos.add((i, a_idx))
+                        cambio = True
+                        a = recuperado
+    if not unidos:
+        return fila
+    resultado = ["<br>".join(p for p in celda if p) for celda in celdas]
+    # En estas tablas de costes de tres columnas el encabezado temporal
+    # corresponde al importe, no a la descripción situada en la columna central.
+    if (len(resultado) == 5 and sin_formato(resultado[1]).startswith("Costes únicos")
+            and sin_formato(resultado[2]).startswith("En caso de salida después de")
+            and not resultado[3]):
+        resultado[2], resultado[3] = "", resultado[2]
+    return "|".join(resultado)
+
+
+def separar_avisos_escenarios(markdown: str) -> str:
+    """Saca del cuerpo de tablas de tres columnas sus avisos de ancho completo."""
+    def corregir(m):
+        filas = m[0].splitlines()
+        celdas = [fila.strip()[1:-1].split("|") for fila in filas]
+        if any(len(celda) != 3 for celda in celdas):
+            return m[0]
+        cabecera = next((i for i, celda in enumerate(celdas)
+                         if sin_formato(celda[0]).strip() == "Escenarios"
+                         and all("salida" in c for c in celda[1:])), None)
+        separador = next((i for i, celda in enumerate(celdas)
+                          if all(re.fullmatch(r"\s*:?-{3,}:?\s*", c) for c in celda)), None)
+        if cabecera is None or separador is None:
+            return m[0]
+        avisos, eliminar = [], {cabecera, separador}
+        for i, celda in enumerate(celdas):
+            if i in eliminar or any(c.strip() for c in celda[1:]):
+                continue
+            partes = re.split(r"<br\s*/?>", celda[0])
+            if partes and all(sin_formato(p).strip().startswith((
+                "Periodo de mantenimiento", "Inversión:", "MÍNIMO:", "Podría perder"
+            )) for p in partes):
+                avisos.extend(partes)
+                eliminar.add(i)
+        if not avisos:
+            return m[0]
+        return ("\n\n".join(avisos) + "\n\n" + "\n".join([
+            filas[cabecera], filas[separador],
+            *(fila for i, fila in enumerate(filas) if i not in eliminar),
+        ]) + "\n")
+    return re.sub(r"(?:^\|[^\n]*\|[ \t]*(?:\n|$))+", corregir, markdown, flags=re.MULTILINE)
+
+
 def reparar_costes(markdown: str, lineas: set[str]) -> str:
     """Reubica las frases de entrada/salida de la tabla conocida de Cobas.
 
@@ -74,9 +181,6 @@ def normalizar_markdown(markdown: str, doc: pymupdf.Document) -> str:
     ]
     lineas = set(lineas_ordenadas)
     palabras = {p for linea in lineas for p in re.findall(r"\w+", linea)}
-    indice = {}
-    for linea in lineas:
-        indice.setdefault(re.sub(r"\s+", "", linea), set()).add(linea)
 
     # El resaltado es presentación; su contenido permanece literalmente.
     markdown = re.sub(r"</?mark\b[^>]*>", "", markdown, flags=re.IGNORECASE)
@@ -101,43 +205,11 @@ def normalizar_markdown(markdown: str, doc: pymupdf.Document) -> str:
     markdown = "\n".join(limpiar_tachados(linea) for linea in markdown.split("\n"))
     markdown = reparar_costes(markdown, lineas)
 
-    # Conserva el número de celdas. Solo reúne una línea completa identificada
-    # de forma inequívoca en el PDF, cortada dentro de una palabra.
-    def reparar_fila(m):
-        celdas = m[0].split("|")
-        for i in range(1, len(celdas) - 2):
-            izquierda = re.split(r"<br\s*/?>", celdas[i])
-            derecha = re.split(r"<br\s*/?>", celdas[i + 1])
-            a, b = sin_formato(izquierda[-1]).strip(), sin_formato(derecha[0]).strip()
-            candidatas = indice.get(compacto(a + b), set())
-            if not a or not b or len(candidatas) != 1:
-                continue
-            partida = (a[-1].isalnum() and b[0].isalnum()
-                       and re.search(r"\w+$", a)[0] + re.match(r"\w+", b)[0] in palabras)
-            if partida or b == ":":
-                celdas[i] = "<br>".join([*izquierda[:-1], next(iter(candidatas))])
-                celdas[i + 1] = "<br>".join(derecha[1:])
-        for inicio in range(1, len(celdas) - 2):
-            for fin in range(len(celdas) - 2, inicio, -1):
-                partes = [sin_formato(c).strip() for c in celdas[inicio:fin + 1]]
-                if any("<br" in p or not p for p in partes):
-                    continue
-                candidatas = indice.get(re.sub(r"\s+", "", "".join(partes)), set())
-                if len(candidatas) != 1:
-                    continue
-                linea = next(iter(candidatas))
-                # Evita fundir celdas legítimas (p. ej. concepto y porcentaje).
-                palabras_partidas = any(
-                    a and b and a[-1].isalnum() and b[0].isalnum()
-                    and re.search(r"\w+$", a)[0] + re.match(r"\w+", b)[0] in palabras
-                    for a, b in zip(partes, partes[1:])
-                )
-                if palabras_partidas:
-                    celdas[inicio:fin + 1] = [linea] + [""] * (fin - inicio)
-                    break
-        return "|".join(celdas)
-
-    markdown = re.sub(r"^\|[^\n]*\|", reparar_fila, markdown, flags=re.MULTILINE)
+    # Conserva las columnas de datos y recupera las líneas intercaladas.
+    markdown = re.sub(
+        r"^\|[^\n]*\|", lambda m: reconstruir_fila(m[0], lineas), markdown, flags=re.MULTILINE
+    )
+    markdown = separar_avisos_escenarios(markdown)
 
     # Se permiten marcas y saltos dentro del código, pero no se mezclan celdas:
     # una reparación de celdas requiere la comprobación de líneas anterior.

@@ -1,6 +1,7 @@
 """Regresiones sin AWS para reparaciones respaldadas por el PDF."""
 
 import re
+from collections import Counter
 
 import pymupdf
 import pytest
@@ -84,3 +85,57 @@ def test_tachados_con_espacios_no_dejan_marcas_huerfanas():
     assert "~" not in resultado
     assert "sencillo" in resultado
     assert caracteres(resultado) == caracteres(original)
+
+
+def test_escenarios_con_varias_lineas_intercaladas():
+    pdf = ("Periodo de mantenimiento recomendado: 5 años\nInversión: 10.000 EUR\n"
+           "MÍNIMO: No hay un rendimiento mínimo garantizado.\n"
+           "Podría perder parte o la totalidad de su inversión.")
+    tabla = ("|Periodo de mantenimiento recom<br>Inversión: 10.000 EUR|endado: 5 años||\n"
+             "|---|---|---|\n"
+             "|Escenarios|En caso de salida después de 1 año|En caso de salida después de 5 años|\n"
+             "|MÍNIMO:No hay un rendimiento mí<br>Podría perder parte o la totalidad d|nimo garantizado.<br>e su inversión.||\n"
+             "|TENSIÓN|||\n|Lo que podría recibir tras los costes|3.900EUR|3.080EUR|\n"
+             "|Rendimiento medio cada año|-61,01%|-21,00%|\n")
+    resultado = convertir(pdf, tabla)
+    for frase in pdf.splitlines():
+        assert frase in resultado.split("|Escenarios|")[0]
+    assert tabla[tabla.index("|TENSIÓN|"):] in resultado
+    assert Counter(caracteres(resultado)) == Counter(caracteres(tabla))
+    assert convertir(pdf, resultado) == resultado
+
+
+def test_cabecera_costes_con_fragmentos_en_orden_inverso():
+    pdf = "Costes únicos de entrada o salida\nEn caso de salida después de 1 año"
+    tabla = ("|**Costes únicos de entrada o salid**|**En caso de sali**<br>**a**|**da después de 1 año**|\n"
+             "|---|---|---|\n|Costes de salida|No cobramos.|0 EUR|\n")
+    resultado = convertir(pdf, tabla)
+    assert resultado.startswith("|Costes únicos de entrada o salida||En caso de salida después de 1 año|\n")
+    assert "|Costes de salida|No cobramos.|0 EUR|" in resultado
+    assert Counter(caracteres(resultado)) == Counter(caracteres(tabla))
+    assert convertir(pdf, resultado) == resultado
+
+
+def test_frase_en_tres_columnas_con_otro_titulo_intercalado():
+    pdf = "Compartimos parte de los costes. Le informarán del importe.\nCuánto tiempo mantener la inversión"
+    original = "|Compartimos part<br>Cuánto tiempo man|e de los costes. Le<br>tener la inversión|informarán del importe.|"
+    resultado = convertir(pdf, original)
+    assert resultado == "|Compartimos parte de los costes. Le informarán del importe.<br>Cuánto tiempo mantener la inversión|||"
+    assert Counter(caracteres(resultado)) == Counter(caracteres(original))
+    assert convertir(pdf, resultado) == resultado
+
+
+def test_no_funde_columnas_numericas_ni_descripciones_legitimas():
+    tabla = "|Concepto|Descripción|Importe|\n|---|---|---|\n|Costes de entrada|No cobramos|0 EUR|\n|Resultado|10|20|"
+    assert convertir("Costes de entrada No cobramos 0 EUR\nResultado 1020", tabla) == tabla
+
+
+def test_no_reconstruye_con_evidencia_ambigua():
+    original = "|Un document|o para consultar|"
+    assert convertir("Un documento para consultar\nUn document o para consultar", original) == original
+
+
+def test_titulo_completo_no_atraviesa_importes():
+    original = "|Costes corrientes detraídos cada|año|20 EUR|"
+    resultado = convertir("Costes corrientes detraídos cada año", original)
+    assert resultado == "|Costes corrientes detraídos cada año||20 EUR|"

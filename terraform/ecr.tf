@@ -1,4 +1,4 @@
-# Un repositorio de ECR por etapa y otro para la web (local.repositorios en etapas.tf).
+# Un repositorio de ECR por etapa, API y web (local.repositorios en etapas.tf).
 resource "aws_ecr_repository" "etapa" {
   for_each = local.repositorios
 

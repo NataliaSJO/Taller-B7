@@ -37,3 +37,8 @@ output "url_web" {
   description = "Dirección pública de la web (URL de la función Lambda web)."
   value       = aws_lambda_function_url.web.function_url
 }
+
+output "url_api" {
+  description = "Dirección pública de la API (URL de la función Lambda api). Documentación en <url>/docs."
+  value       = aws_lambda_function_url.api.function_url
+}

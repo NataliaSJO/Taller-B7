@@ -6,3 +6,8 @@ lxml
 boto3
 pydantic
 pymupdf4llm>=2.1
+# API (api/): FastAPI y su cliente de pruebas
+fastapi>=0.115
+mangum>=0.19
+httpx
+uvicorn
