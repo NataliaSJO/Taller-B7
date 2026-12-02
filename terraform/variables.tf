@@ -31,8 +31,8 @@ variable "etiquetas_imagen" {
   type        = map(string)
 
   validation {
-    condition     = alltrue([for etapa in keys(local.etapas) : contains(keys(var.etiquetas_imagen), etapa)])
-    error_message = "Falta la etiqueta de imagen de alguna etapa. Genéralas con: bash terraform/etiquetas_imagen.sh > terraform/imagenes.auto.tfvars.json"
+    condition     = alltrue([for etapa in keys(local.repositorios) : contains(keys(var.etiquetas_imagen), etapa)])
+    error_message = "Falta la etiqueta de imagen de alguna etapa o de la API. Genéralas con: bash terraform/etiquetas_imagen.sh > terraform/imagenes.auto.tfvars.json"
   }
 }
 
