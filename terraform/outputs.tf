@@ -32,3 +32,8 @@ output "aurora_endpoint" {
   description = "Endpoint SQL de Aurora, útil para herramientas PostgreSQL."
   value       = aws_rds_cluster.database.endpoint
 }
+
+output "url_web" {
+  description = "Dirección pública de la web (URL de la función Lambda web)."
+  value       = aws_lambda_function_url.web.function_url
+}

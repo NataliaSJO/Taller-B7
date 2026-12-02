@@ -1,0 +1,131 @@
+[
+  {
+    "nombre_fichero": "fondo-ejemplo-bolsa_datos_fundamentales",
+    "isin": "XX0000000011",
+    "nombre_producto": "Fondo Ejemplo Bolsa FI",
+    "nombre_clase": "Clase A",
+    "gestora": "Gestora Ejemplo Uno",
+    "fecha_documento": "2026-02-15",
+    "fecha_procesamiento": "2026-12-01",
+    "sri": 4,
+    "periodo_mantenimiento_anios": 5,
+    "gastos_corrientes_pct": 1.75,
+    "costes_entrada_pct": 0,
+    "costes_salida_pct": 0,
+    "modelo": "ejemplo",
+    "pdf_origen": "download/ejemplo/20261201/fondo-ejemplo-bolsa_datos_fundamentales.pdf",
+    "json_original": {
+      "datos": {
+        "isin_evidencia": "ISIN: XX0000000011",
+        "nombre_producto_evidencia": "Producto: Fondo Ejemplo Bolsa FI",
+        "nombre_clase_evidencia": "Clase A",
+        "gestora_evidencia": "Productor: Gestora Ejemplo Uno",
+        "fecha_documento_evidencia": "Fecha de elaboración: 15/02/2026",
+        "sri_evidencia": "categoría de riesgo 4 en una escala de 7",
+        "periodo_mantenimiento_anios_evidencia": "Período de mantenimiento recomendado: 5 años",
+        "gastos_corrientes_pct_evidencia": "1,75 % del valor de su inversión al año",
+        "costes_entrada_pct_evidencia": "No cobramos comisión de entrada",
+        "costes_salida_pct_evidencia": "No cobramos comisión de salida"
+      },
+      "verificacion_evidencias": {
+        "isin": true, "nombre_producto": true, "nombre_clase": true, "gestora": true,
+        "fecha_documento": true, "sri": true, "periodo_mantenimiento_anios": true,
+        "gastos_corrientes_pct": true, "costes_entrada_pct": true, "costes_salida_pct": true
+      }
+    }
+  },
+  {
+    "nombre_fichero": "fondo-ejemplo-renta-fija_datos_fundamentales",
+    "isin": "XX0000000029",
+    "nombre_producto": "Fondo Ejemplo Renta Fija FI",
+    "nombre_clase": null,
+    "gestora": "Gestora Ejemplo Uno",
+    "fecha_documento": "2026-01-10",
+    "fecha_procesamiento": "2026-12-01",
+    "sri": 2,
+    "periodo_mantenimiento_anios": 2,
+    "gastos_corrientes_pct": 0.6,
+    "costes_entrada_pct": 0,
+    "costes_salida_pct": null,
+    "modelo": "ejemplo",
+    "pdf_origen": "download/ejemplo/20261201/fondo-ejemplo-renta-fija_datos_fundamentales.pdf",
+    "json_original": {
+      "datos": {
+        "isin_evidencia": "ISIN: XX0000000029",
+        "nombre_producto_evidencia": "Fondo Ejemplo Renta Fija FI",
+        "gestora_evidencia": "Gestora Ejemplo Uno, SGIIC",
+        "fecha_documento_evidencia": "10 de enero de 2026",
+        "sri_evidencia": "clase de riesgo 2",
+        "periodo_mantenimiento_anios_evidencia": "mantenimiento recomendado de 2 años",
+        "gastos_corrientes_pct_evidencia": "0,60 %",
+        "costes_entrada_pct_evidencia": "0 %"
+      },
+      "verificacion_evidencias": {
+        "isin": true, "nombre_producto": true, "gestora": true, "fecha_documento": true,
+        "sri": true, "periodo_mantenimiento_anios": true, "gastos_corrientes_pct": false,
+        "costes_entrada_pct": true
+      }
+    }
+  },
+  {
+    "nombre_fichero": "fondo-ejemplo-global-clase-a_datos_fundamentales",
+    "isin": "XX0000000037",
+    "nombre_producto": "Fondo Ejemplo Global FI",
+    "nombre_clase": "Clase A",
+    "gestora": "Gestora Ejemplo Dos",
+    "fecha_documento": "2026-03-01",
+    "fecha_procesamiento": "2026-12-01",
+    "sri": 5,
+    "periodo_mantenimiento_anios": 7,
+    "gastos_corrientes_pct": 1.4,
+    "costes_entrada_pct": 0,
+    "costes_salida_pct": 0,
+    "modelo": "ejemplo",
+    "pdf_origen": "download/ejemplo/20261201/fondo-ejemplo-global-clase-a_datos_fundamentales.pdf",
+    "json_original": {
+      "datos": {
+        "isin_evidencia": "XX0000000037",
+        "nombre_producto_evidencia": "Fondo Ejemplo Global FI",
+        "nombre_clase_evidencia": "Clase A",
+        "gestora_evidencia": "Gestora Ejemplo Dos",
+        "sri_evidencia": "5 en una escala de 7",
+        "periodo_mantenimiento_anios_evidencia": "7 años",
+        "gastos_corrientes_pct_evidencia": "1,40 %"
+      },
+      "verificacion_evidencias": {
+        "isin": true, "nombre_producto": true, "nombre_clase": true, "gestora": true,
+        "sri": true, "periodo_mantenimiento_anios": true, "gastos_corrientes_pct": true
+      }
+    }
+  },
+  {
+    "nombre_fichero": "fondo-ejemplo-global-clase-b_datos_fundamentales",
+    "isin": null,
+    "nombre_producto": "Fondo Ejemplo Global FI",
+    "nombre_clase": "Clase B",
+    "gestora": "Gestora Ejemplo Dos",
+    "fecha_documento": null,
+    "fecha_procesamiento": "2026-12-01",
+    "sri": 5,
+    "periodo_mantenimiento_anios": 7,
+    "gastos_corrientes_pct": 0.9,
+    "costes_entrada_pct": null,
+    "costes_salida_pct": null,
+    "modelo": "ejemplo",
+    "pdf_origen": "download/ejemplo/20261201/fondo-ejemplo-global-clase-b_datos_fundamentales.pdf",
+    "json_original": {
+      "datos": {
+        "nombre_producto_evidencia": "Fondo Ejemplo Global FI",
+        "nombre_clase_evidencia": "Clase B",
+        "gestora_evidencia": "Gestora Ejemplo Dos",
+        "sri_evidencia": "5 en una escala de 7",
+        "periodo_mantenimiento_anios_evidencia": "7 años",
+        "gastos_corrientes_pct_evidencia": "0,90 %"
+      },
+      "verificacion_evidencias": {
+        "nombre_producto": true, "nombre_clase": true, "gestora": true, "sri": true,
+        "periodo_mantenimiento_anios": true, "gastos_corrientes_pct": true
+      }
+    }
+  }
+]

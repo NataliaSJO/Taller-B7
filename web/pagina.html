@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fondos KID</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f6f5c'/%3E%3Cpath d='M9 22V10h3v12zm5 0v-8h3v8zm5 0v-5h3v5z' fill='white'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --fondo: #f6f7f5; --panel: #ffffff; --texto: #1d2420; --suave: #5d6b63; --borde: #dfe4e0;
+    --acento: #1f6f5c; --acento-suave: #e3f0ec; --aviso: #8a5a00; --aviso-fondo: #fff4dc;
+    --ok: #1f7a4d; --mal: #b3261e;
+    --serie-1: #1f6f5c; --serie-2: #c26a1b; --serie-3: #3d5a99; --serie-4: #8e3b73; --serie-5: #6b7d1f;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #131715; --panel: #1b201e; --texto: #e4e9e6; --suave: #9aa8a1; --borde: #2e3632;
+      --acento: #5cc0a2; --acento-suave: #1f3530; --aviso: #f3c46b; --aviso-fondo: #3a2e14;
+      --ok: #6fd39c; --mal: #ff8a80;
+      --serie-1: #5cc0a2; --serie-2: #f0a35e; --serie-3: #8aa8f0; --serie-4: #e08cc4; --serie-5: #c3d66b;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fondo); color: var(--texto);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .subtitulo { color: var(--suave); margin: 0 0 20px; max-width: 70ch; }
+  .aviso { background: var(--aviso-fondo); color: var(--aviso); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; }
+  .error { background: var(--aviso-fondo); color: var(--mal); border-radius: 8px; padding: 14px; }
+  .cargando { color: var(--suave); padding: 32px 0; }
+  .filtros { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; background: var(--panel);
+             border: 1px solid var(--borde); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .filtros label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--suave); }
+  .filtros .marca { flex-direction: row; align-items: center; gap: 6px; color: var(--texto); }
+  .gestoras { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--borde); background: var(--panel); color: var(--texto); border-radius: 999px;
+          padding: 4px 12px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--acento-suave); border-color: var(--acento); color: var(--acento); }
+  input[type="search"], select { font: inherit; color: var(--texto); background: var(--panel);
+                                 border: 1px solid var(--borde); border-radius: 6px; padding: 5px 8px; }
+  input[type="search"] { min-width: 220px; }
+  .cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .cifra { background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 12px 16px; }
+  .cifra span { display: block; color: var(--suave); font-size: 0.85rem; }
+  .cifra strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .pestanas { display: flex; gap: 4px; border-bottom: 1px solid var(--borde); margin-bottom: 16px; overflow-x: auto; }
+  .pestanas button { font: inherit; background: none; border: none; color: var(--suave); padding: 8px 14px;
+                     border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+  .pestanas button[aria-selected="true"] { color: var(--acento); border-bottom-color: var(--acento); font-weight: 600; }
+  .panel { background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 16px; }
+  .tabla { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+  th { color: var(--suave); font-weight: 600; white-space: nowrap; }
+  th button { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr:hover { background: var(--acento-suave); }
+  tbody tr.clic { cursor: pointer; }
+  .acciones { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 12px; flex-wrap: wrap; }
+  .boton { font: inherit; background: var(--acento); color: #fff; border: none; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { .boton { color: #10201b; } }
+  .nota { color: var(--suave); font-size: 0.85rem; }
+  .graficos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  svg text { fill: var(--texto); font-size: 12px; }
+  svg .eje { stroke: var(--borde); }
+  svg .rotulo { fill: var(--suave); }
+  .leyenda { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.85rem; margin-top: 8px; }
+  .leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .ok { color: var(--ok); } .mal { color: var(--mal); } .gris { color: var(--suave); }
+  .condicion { display: inline-block; margin-top: 4px; font-size: 0.8rem; color: var(--aviso);
+               background: var(--aviso-fondo); border-radius: 4px; padding: 1px 6px; }
+  .barra { height: 8px; background: var(--acento-suave); border-radius: 4px; min-width: 120px; }
+  .barra div { height: 100%; background: var(--acento); border-radius: 4px; }
+  footer { margin-top: 28px; color: var(--suave); font-size: 0.85rem; }
+  footer a { color: var(--acento); }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) {
+    .cifras { grid-template-columns: repeat(2, 1fr); }
+    .graficos { grid-template-columns: 1fr; }
+    input[type="search"] { min-width: 0; width: 100%; }
+    .filtros label.buscar { flex-basis: 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fondos de inversión: datos de los KID</h1>
+  <p class="subtitulo">Documentos de datos fundamentales descargados de las webs de las gestoras, convertidos a
+    Markdown y extraídos con un modelo de Amazon Bedrock. Cada dato lleva la frase del documento de la que sale.</p>
+
+  <div id="aviso" class="aviso" hidden>Estás viendo <strong>datos de ejemplo inventados</strong>: la web no tiene
+    configurada la conexión con la base de datos.</div>
+  <div id="cargando" class="cargando">Consultando la base de datos… Si estaba en pausa, tarda unos segundos en despertar.</div>
+  <div id="error" class="error" hidden></div>
+
+  <div id="contenido" hidden>
+    <section class="filtros" aria-label="Filtros">
+      <label>Gestora <span class="gestoras" id="gestoras"></span></label>
+      <label>SRI desde <select id="sri-min"></select></label>
+      <label>hasta <select id="sri-max"></select></label>
+      <label class="marca"><input type="checkbox" id="sin-sri" checked> Incluir KID sin SRI</label>
+      <label class="buscar">Buscar por nombre o ISIN <input type="search" id="texto" placeholder="p. ej. Cobas o ES01…"></label>
+    </section>
+
+    <section class="cifras">
+      <div class="cifra"><span>KID</span><strong id="c-kid"></strong></div>
+      <div class="cifra"><span>Gestoras</span><strong id="c-gestoras"></strong></div>
+      <div class="cifra"><span>SRI medio</span><strong id="c-sri"></strong></div>
+      <div class="cifra"><span>Gastos corrientes medios</span><strong id="c-gastos"></strong></div>
+    </section>
+
+    <nav class="pestanas" role="tablist">
+      <button role="tab" data-pestana="fondos" aria-selected="true">Fondos</button>
+      <button role="tab" data-pestana="graficos" aria-selected="false">Gráficos</button>
+      <button role="tab" data-pestana="ficha" aria-selected="false">Ficha y evidencias</button>
+      <button role="tab" data-pestana="calidad" aria-selected="false">Calidad</button>
+    </nav>
+
+    <section class="panel" data-panel="fondos">
+      <div class="tabla"><table id="tabla"></table></div>
+      <div class="acciones">
+        <span class="nota">Pulsa una fila para ver su ficha. Pulsa un encabezado para ordenar.</span>
+        <button class="boton" id="csv">Descargar CSV</button>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="graficos" hidden>
+      <div class="graficos">
+        <div><h2>KID por gestora</h2><div id="g-barras"></div></div>
+        <div><h2>Riesgo frente a gastos corrientes</h2><div id="g-puntos"></div><div class="leyenda" id="g-leyenda"></div></div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="ficha" hidden>
+      <label class="nota">KID <select id="elegido"></select></label>
+      <p class="nota" id="ficha-origen"></p>
+      <div class="tabla"><table id="ficha"></table></div>
+      <p class="nota">«¿Está en el texto?» compara la evidencia con el Markdown del KID. Si no aparece,
+        conviene revisar ese dato, porque el modelo podría haberlo reescrito o inventado.</p>
+    </section>
+
+    <section class="panel" data-panel="calidad" hidden>
+      <h2>Campos extraídos</h2>
+      <p class="nota">Para los KID filtrados: en cuántos encontró el modelo cada campo del Anexo A y en cuántos
+        su evidencia aparece literalmente en el documento.</p>
+      <div class="tabla"><table id="calidad"></table></div>
+    </section>
+  </div>
+
+  <footer>Práctica B7 del MIAX · Andrea, Emilio, Josep, Miriam y Natalia ·
+    <a href="https://github.com/NataliaSJO/Taller-B7" rel="noopener">código en GitHub</a> ·
+    <span id="fuente"></span></footer>
+</main>
+
+<script>
+"use strict";
+const COLUMNAS = [
+  ["gestora", "Gestora"], ["nombre_producto", "Producto"], ["nombre_clase", "Clase"], ["isin", "ISIN"],
+  ["sri", "SRI", "num"], ["gastos_corrientes_pct", "Gastos corrientes", "pct"], ["costes_entrada_pct", "Entrada", "pct"],
+  ["costes_salida_pct", "Salida", "pct"], ["periodo_mantenimiento_anios", "Mantenimiento (años)", "num"],
+  ["fecha_documento", "Fecha del KID"],
+];
+const CONDICION = /(menor|inferior) a|antigüedad|desde .* hasta|excepto|salvo|durante los primeros/i;
+const estado = { fondos: [], gestoras: new Set(), orden: { col: "gestora", asc: true }, elegido: null };
+const $ = (id) => document.getElementById(id);
+
+function num(v) { return v === null || v === undefined || v === "" ? null : Number(v); }
+function fmt(v, tipo) {
+  const n = num(v);
+  if (n === null || Number.isNaN(n)) return tipo ? "–" : (v ?? "–");
+  const s = n.toLocaleString("es-ES", { maximumFractionDigits: 2 });
+  return tipo === "pct" ? s + " %" : s;
+}
+function el(etiqueta, atributos = {}, ...hijos) {
+  const nodo = document.createElement(etiqueta);
+  for (const [k, v] of Object.entries(atributos)) {
+    if (k === "class") nodo.className = v; else if (k.startsWith("on")) nodo.addEventListener(k.slice(2), v);
+    else nodo.setAttribute(k, v);
+  }
+  for (const h of hijos.flat()) if (h !== null && h !== undefined) nodo.append(h instanceof Node ? h : String(h));
+  return nodo;
+}
+function media(valores) {
+  const v = valores.map(num).filter((x) => x !== null && !Number.isNaN(x));
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+function etiquetaFondo(f) { return (f.nombre_producto || f.nombre_fichero) + (f.nombre_clase ? " · " + f.nombre_clase : ""); }
+function colorGestora(g) {
+  const lista = [...new Set(estado.fondos.map((f) => f.gestora || "(sin gestora)"))].sort();
+  return `var(--serie-${(lista.indexOf(g || "(sin gestora)") % 5) + 1})`;
+}
+
+function filtrados() {
+  const min = Number($("sri-min").value), max = Number($("sri-max").value);
+  const sinSri = $("sin-sri").checked, texto = $("texto").value.trim().toLowerCase();
+  return estado.fondos.filter((f) => {
+    if (!estado.gestoras.has(f.gestora || "(sin gestora)")) return false;
+    const sri = num(f.sri);
+    if (sri === null ? !sinSri : (sri < min || sri > max)) return false;
+    if (texto && !((f.nombre_producto || "").toLowerCase().includes(texto) || (f.isin || "").toLowerCase().includes(texto))) return false;
+    return true;
+  });
+}
+
+function ordenar(lista) {
+  const { col, asc } = estado.orden;
+  const tipo = COLUMNAS.find((c) => c[0] === col)?.[2];
+  return [...lista].sort((a, b) => {
+    let x = a[col], y = b[col];
+    if (tipo) { x = num(x); y = num(y); }
+    if (x === null || x === undefined) return 1;
+    if (y === null || y === undefined) return -1;
+    const r = tipo ? x - y : String(x).localeCompare(String(y), "es");
+    return asc ? r : -r;
+  });
+}
+
+function pintarTabla(lista) {
+  const cabecera = el("tr", {}, COLUMNAS.map(([col, nombre, tipo]) => {
+    const flecha = estado.orden.col === col ? (estado.orden.asc ? " ↑" : " ↓") : "";
+    return el("th", { class: tipo ? "num" : "" }, el("button", { onclick: () => {
+      estado.orden = { col, asc: estado.orden.col === col ? !estado.orden.asc : true }; pintar();
+    } }, nombre + flecha));
+  }));
+  const filas = ordenar(lista).map((f) => el("tr", { class: "clic", onclick: () => { estado.elegido = f.nombre_fichero; abrir("ficha"); } },
+    COLUMNAS.map(([col, , tipo]) => el("td", { class: tipo ? "num" : "" }, tipo ? fmt(f[col], tipo) : (f[col] ?? "–")))));
+  $("tabla").replaceChildren(el("thead", {}, cabecera), el("tbody", {}, filas.length ? filas :
+    el("tr", {}, el("td", { colspan: COLUMNAS.length, class: "gris" }, "Ningún KID cumple los filtros."))));
+}
+
+function svg(etiqueta, atributos = {}, ...hijos) {
+  const nodo = document.createElementNS("http://www.w3.org/2000/svg", etiqueta);
+  for (const [k, v] of Object.entries(atributos)) nodo.setAttribute(k, v);
+  for (const h of hijos.flat()) if (h !== null && h !== undefined) nodo.append(h instanceof Node ? h : String(h));
+  return nodo;
+}
+
+function pintarBarras(lista) {
+  const cuenta = {};
+  for (const f of lista) { const g = f.gestora || "(sin gestora)"; cuenta[g] = (cuenta[g] || 0) + 1; }
+  const filas = Object.entries(cuenta).sort((a, b) => b[1] - a[1]);
+  if (!filas.length) { $("g-barras").replaceChildren(el("p", { class: "nota" }, "Ningún KID filtrado.")); return; }
+  const ancho = 520, izq = 200, alto = filas.length * 34 + 10, maximo = Math.max(...filas.map((f) => f[1]));
+  const grafico = svg("svg", { viewBox: `0 0 ${ancho} ${alto}`, width: "100%", role: "img", "aria-label": "KID por gestora" },
+    filas.map(([g, n], i) => {
+      const y = i * 34 + 6, w = Math.max(2, (ancho - izq - 40) * n / maximo);
+      const nombre = g.length > 24 ? g.slice(0, 23) + "…" : g;
+      return svg("g", {}, svg("title", {}, `${g}: ${n} KID`),
+        svg("text", { x: izq - 8, y: y + 17, "text-anchor": "end" }, nombre),
+        svg("rect", { x: izq, y, width: w, height: 24, rx: 4, fill: colorGestora(g) }),
+        svg("text", { x: izq + w + 6, y: y + 17, class: "rotulo" }, n));
+    }));
+  $("g-barras").replaceChildren(grafico);
+}
+
+function pintarPuntos(lista) {
+  const puntos = lista.map((f) => ({ f, x: num(f.sri), y: num(f.gastos_corrientes_pct) })).filter((p) => p.x !== null && p.y !== null);
+  if (!puntos.length) { $("g-puntos").replaceChildren(el("p", { class: "nota" }, "Ningún KID filtrado tiene SRI y gastos corrientes.")); $("g-leyenda").replaceChildren(); return; }
+  const ancho = 520, alto = 320, m = { i: 46, d: 16, s: 14, b: 40 };
+  const ymax = Math.max(0.5, Math.ceil(Math.max(...puntos.map((p) => p.y)) * 2) / 2);
+  const X = (v) => m.i + (v - 0.5) * (ancho - m.i - m.d) / 7, Y = (v) => alto - m.b - v * (alto - m.s - m.b) / ymax;
+  const marcas = [];
+  for (let s = 1; s <= 7; s++) marcas.push(svg("text", { x: X(s), y: alto - m.b + 18, "text-anchor": "middle", class: "rotulo" }, s));
+  for (let k = 0; k <= 4; k++) {
+    const v = ymax * k / 4;
+    marcas.push(svg("line", { x1: m.i, x2: ancho - m.d, y1: Y(v), y2: Y(v), class: "eje" }));
+    marcas.push(svg("text", { x: m.i - 6, y: Y(v) + 4, "text-anchor": "end", class: "rotulo" }, v.toLocaleString("es-ES", { maximumFractionDigits: 2 })));
+  }
+  // Varios KID pueden coincidir en el mismo punto: se separan un poco en horizontal
+  const usados = {};
+  const circulos = puntos.map((p) => {
+    const clave = p.x + "|" + p.y; const n = usados[clave] = (usados[clave] || 0) + 1;
+    const dx = (n - 1) * 7 * (n % 2 ? 1 : -1) / 2;
+    return svg("circle", { cx: X(p.x) + dx, cy: Y(p.y), r: 6, fill: colorGestora(p.f.gestora), "fill-opacity": 0.85,
+                           stroke: "var(--panel)", "stroke-width": 1.5, style: "cursor:pointer" },
+      svg("title", {}, `${etiquetaFondo(p.f)}\nSRI ${p.x} · gastos ${fmt(p.y, "pct")}`));
+  });
+  circulos.forEach((c, i) => c.addEventListener("click", () => { estado.elegido = puntos[i].f.nombre_fichero; abrir("ficha"); }));
+  $("g-puntos").replaceChildren(svg("svg", { viewBox: `0 0 ${ancho} ${alto}`, width: "100%", role: "img", "aria-label": "SRI frente a gastos corrientes" },
+    marcas, circulos,
+    svg("text", { x: (ancho + m.i) / 2, y: alto - 6, "text-anchor": "middle", class: "rotulo" }, "SRI (1 = menos riesgo, 7 = más)"),
+    svg("text", { x: 12, y: alto / 2, transform: `rotate(-90 12 ${alto / 2})`, "text-anchor": "middle", class: "rotulo" }, "Gastos corrientes (%)")));
+  const gestoras = [...new Set(puntos.map((p) => p.f.gestora || "(sin gestora)"))].sort();
+  $("g-leyenda").replaceChildren(...gestoras.map((g) => el("span", {}, el("i", { style: `background:${colorGestora(g)}` }), g)));
+}
+
+function pintarFicha(lista) {
+  const selector = $("elegido");
+  if (!lista.length) { selector.replaceChildren(); $("ficha").replaceChildren(); $("ficha-origen").textContent = "Ningún KID cumple los filtros."; return; }
+  if (!lista.some((f) => f.nombre_fichero === estado.elegido)) estado.elegido = ordenar(lista)[0].nombre_fichero;
+  selector.replaceChildren(...ordenar(lista).map((f) => el("option", { value: f.nombre_fichero }, etiquetaFondo(f))));
+  selector.value = estado.elegido;
+  const f = lista.find((x) => x.nombre_fichero === estado.elegido);
+  $("ficha-origen").textContent = `Documento original: ${f.pdf_origen || "–"} · modelo: ${f.modelo || "–"}`;
+  const filas = (f.evidencias || []).map((e) => {
+    const verificada = e.verificada === true ? el("span", { class: "ok" }, "✓ sí") : e.verificada === false ? el("span", { class: "mal" }, "⚠ no") : el("span", { class: "gris" }, "–");
+    const conCondicion = ["costes_entrada_pct", "costes_salida_pct"].includes(e.clave) && num(e.valor) > 0 && CONDICION.test(e.evidencia || "");
+    const valor = e.valor === null || e.valor === undefined ? "–" : (e.clave.endsWith("_pct") ? fmt(e.valor, "pct") : String(e.valor));
+    return el("tr", {}, el("td", {}, e.campo),
+      el("td", {}, valor, conCondicion ? el("div", {}, el("span", { class: "condicion" }, "con condiciones: ver la evidencia")) : null),
+      el("td", {}, e.evidencia ? "«" + e.evidencia + "»" : el("span", { class: "gris" }, "sin evidencia")), el("td", {}, verificada));
+  });
+  $("ficha").replaceChildren(el("thead", {}, el("tr", {}, el("th", {}, "Campo"), el("th", {}, "Valor extraído"),
+    el("th", {}, "Evidencia (literal del KID)"), el("th", {}, "¿Está en el texto?"))), el("tbody", {}, filas));
+}
+
+function pintarCalidad(lista) {
+  const total = lista.length, campos = (estado.fondos[0]?.evidencias || []).map((e) => [e.clave, e.campo]);
+  const filas = campos.map(([clave, nombre]) => {
+    const rellenos = lista.filter((f) => f[clave] !== null && f[clave] !== undefined).length;
+    const verificados = lista.filter((f) => (f.evidencias || []).some((e) => e.clave === clave && e.verificada === true)).length;
+    const barra = (n) => el("td", {}, el("div", { class: "barra", title: total ? Math.round(100 * n / total) + " %" : "" },
+      el("div", { style: `width:${total ? 100 * n / total : 0}%` })));
+    return el("tr", {}, el("td", {}, nombre), el("td", { class: "num" }, `${rellenos} de ${total}`), barra(rellenos),
+      el("td", { class: "num" }, `${verificados} de ${total}`), barra(verificados));
+  });
+  $("calidad").replaceChildren(el("thead", {}, el("tr", {}, el("th", {}, "Campo"), el("th", { class: "num" }, "Con dato"), el("th", {}, ""),
+    el("th", { class: "num" }, "Evidencia verificada"), el("th", {}, ""))), el("tbody", {}, filas));
+}
+
+function pintar() {
+  const lista = filtrados();
+  $("c-kid").textContent = lista.length;
+  $("c-gestoras").textContent = new Set(lista.map((f) => f.gestora).filter(Boolean)).size;
+  const sri = media(lista.map((f) => f.sri)), gastos = media(lista.map((f) => f.gastos_corrientes_pct));
+  $("c-sri").textContent = sri === null ? "–" : sri.toLocaleString("es-ES", { maximumFractionDigits: 1 });
+  $("c-gastos").textContent = gastos === null ? "–" : gastos.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " %";
+  pintarTabla(lista); pintarBarras(lista); pintarPuntos(lista); pintarFicha(lista); pintarCalidad(lista);
+}
+
+function abrir(pestana) {
+  document.querySelectorAll("[data-pestana]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.pestana === pestana)));
+  document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== pestana; });
+  pintar();
+}
+
+function descargarCsv() {
+  const celda = (v) => { const s = v === null || v === undefined ? "" : String(v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lineas = [COLUMNAS.map((c) => c[0]).join(",")].concat(ordenar(filtrados()).map((f) => COLUMNAS.map((c) => celda(f[c[0]])).join(",")));
+  const enlace = el("a", { href: URL.createObjectURL(new Blob(["﻿" + lineas.join("\n")], { type: "text/csv" })), download: "fondos_kid.csv" });
+  document.body.append(enlace); enlace.click(); enlace.remove();
+}
+
+function prepararFiltros() {
+  const gestoras = [...new Set(estado.fondos.map((f) => f.gestora || "(sin gestora)"))].sort();
+  estado.gestoras = new Set(gestoras);
+  $("gestoras").replaceChildren(...gestoras.map((g) => el("button", { class: "chip", "aria-pressed": "true", type: "button", onclick: (ev) => {
+    const activa = estado.gestoras.has(g);
+    if (activa) estado.gestoras.delete(g); else estado.gestoras.add(g);
+    ev.currentTarget.setAttribute("aria-pressed", String(!activa)); pintar();
+  } }, g)));
+  for (const [id, valor] of [["sri-min", 1], ["sri-max", 7]]) {
+    $(id).replaceChildren(...[1, 2, 3, 4, 5, 6, 7].map((s) => el("option", { value: s }, s)));
+    $(id).value = valor; $(id).addEventListener("change", pintar);
+  }
+  $("sin-sri").addEventListener("change", pintar);
+  $("texto").addEventListener("input", pintar);
+  $("elegido").addEventListener("change", (ev) => { estado.elegido = ev.target.value; pintar(); });
+  $("csv").addEventListener("click", descargarCsv);
+  document.querySelectorAll("[data-pestana]").forEach((b) => b.addEventListener("click", () => abrir(b.dataset.pestana)));
+}
+
+async function iniciar() {
+  try {
+    const r = await fetch("api/fondos");
+    const datos = await r.json();
+    if (!r.ok) throw new Error(datos.error || `error ${r.status}`);
+    estado.fondos = datos.fondos;
+    $("aviso").hidden = datos.origen !== "ejemplo";
+    $("fuente").textContent = `Fuente: ${datos.origen === "aurora" ? "Aurora PostgreSQL" : "datos de ejemplo"} · ${datos.fondos.length} KID`;
+    $("cargando").hidden = true; $("contenido").hidden = false;
+    if (!estado.fondos.length) {
+      $("contenido").replaceChildren(el("p", { class: "aviso" }, "La tabla fondos_kid está vacía: todavía no se ha cargado ninguna extracción."));
+      return;
+    }
+    prepararFiltros(); pintar();
+  } catch (error) {
+    $("cargando").hidden = true; $("error").hidden = false;
+    $("error").textContent = "No se han podido cargar los datos: " + error.message;
+  }
+}
+iniciar();
+</script>
+</body>
+</html>

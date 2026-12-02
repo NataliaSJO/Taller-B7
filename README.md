@@ -15,7 +15,7 @@ Parte del [repositorio de referencia del curso](https://github.com/Ardark27/pipe
 | 3. Extracción con IA | Probada con un KID de cada gestora; falta extraer los 49 | `pdf_markdown/`, `structured_output/` |
 | 4. PostgreSQL | **Pendiente** | |
 | 5. API | **Pendiente** | |
-| 6. Aplicación web | **Pendiente** | |
+| 6. Aplicación web | Lambda con URL pública que sirve la página y lee Aurora; solo se ejecuta con visitas | `web/`, `terraform/web.tf` |
 | 7. Terraform y GitHub Actions | Desplegado para las fases 1 a 3 | `terraform/`, `.github/workflows/` |
 
 ## Arquitectura
@@ -58,6 +58,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest
 ruff check .
 python webscrapper/descargar_kids.py azvalor --listar      # no necesita AWS
+python web/app.py                                          # web en localhost:8080; sin AWS, datos de ejemplo
 
 aws login                                                  # credenciales temporales
 $env:BUCKET_DATOS = "taller-b7-fondos-datos-<id de cuenta>"

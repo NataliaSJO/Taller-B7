@@ -1,0 +1,2 @@
+# Dependencias de la imagen Lambda de la web (la página no necesita nada más que boto3)
+boto3
