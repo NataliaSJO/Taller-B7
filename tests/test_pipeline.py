@@ -23,6 +23,14 @@ import gestora_cobas
 from common import almacenamiento_s3 as alm
 
 
+def test_anexo_solo_se_recorta_para_el_modelo():
+    cuerpo = "KID\nISIN: ES0112611001\nCostes de salida: 0 %\n"
+    anexo = "\n# ANEXO: ESCENARIOS HISTÓRICOS\nFecha: 2020\n"
+    assert extractor_kid.texto_para_extraccion(cuerpo + anexo) == cuerpo.rstrip()
+    assert extractor_kid.texto_para_extraccion(cuerpo + "Escenarios de rentabilidad") == cuerpo + "Escenarios de rentabilidad"
+    assert extractor_kid.texto_para_extraccion(anexo) == anexo
+
+
 def test_azvalor_lee_fondos_y_kid():
     listado = html.fromstring(
         '<div><a href="/fondos-de-inversion/">Todos</a><a href="/fondos-de-inversion/iberia/">A</a>'

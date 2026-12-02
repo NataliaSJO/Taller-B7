@@ -2,7 +2,7 @@
 
 Evento (todas las claves son opcionales):
     {"bucket": "<bucket>", "prefijo": "azvalor", "fecha": "AAAAMMDD",
-     "todos": true}
+     "todos": true, "sobrescribir": false}
     o, en lugar de "todos", "fondos": ["bestinver-renta", "bestvalue"] (por defecto, todos)
     o "claves": ["markdown/<prefijo>/<fecha>/<slug>_<tipo>.md", ...] (solo se usan los KID).
 
@@ -13,9 +13,8 @@ Devuelve el resumen de `extraer_kids`:
      "claves": ["extraction/<prefijo>/<fecha>/<slug>_datos_fundamentales.json", ...], "fallos": [...]}
 """
 
-from extractor_kid import extraer_kids
-
 from common import almacenamiento_s3 as alm
+from structured_output.extractor_kid import extraer_kids
 
 
 def handler(event, context):
@@ -27,4 +26,5 @@ def handler(event, context):
         fondos=event.get("fondos"),
         todos=bool(event.get("todos", False)),
         claves=event.get("claves"),
+        sobrescribir=bool(event.get("sobrescribir", False)),
     )

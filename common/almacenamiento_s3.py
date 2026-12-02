@@ -9,12 +9,17 @@ Estructura del bucket (misma ruta <gestora>/<AAAAMMDD>/<slug>_<tipo> en cada eta
 Encadenamiento: cada etapa devuelve un resumen con `bucket`, `prefijo`, `fecha`, `claves`
 (claves de S3 que ha dejado listas) y `fallos`. Ese resumen es un evento válido para la etapa
 siguiente, que procesa solo esas `claves`.
+
+Para no repetir trabajo, cada resultado guarda en sus metadatos de S3 la huella (SHA-256) de su
+origen y la del código que lo produjo: si ninguna cambia, la etapa lo reutiliza (`al_dia`).
 """
 
 import argparse
+import hashlib
 import os
 import re
 from datetime import datetime
+from pathlib import Path
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -118,6 +123,40 @@ def existe(s3, bucket: str, clave: str) -> bool:
         if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
             return False
         raise
+
+
+def sha256(contenido: bytes) -> str:
+    return hashlib.sha256(contenido).hexdigest()
+
+
+def huella_codigo(ficheros, *extra) -> str:
+    """Huella del código (y opciones) que produce un resultado: si cambia, hay que regenerarlo.
+
+    Usa el nombre y el contenido de cada fichero, con los saltos de línea normalizados para que
+    un ordenador con Windows y la Lambda calculen la misma huella.
+    """
+    h = hashlib.sha256()
+    for fichero in sorted((Path(f) for f in ficheros), key=lambda f: f.name):
+        h.update(fichero.name.encode() + b"\0" + fichero.read_bytes().replace(b"\r\n", b"\n"))
+    for valor in extra:
+        h.update(b"\0" + str(valor).encode())
+    return h.hexdigest()[:16]
+
+
+def metadatos(s3, bucket: str, clave: str) -> dict | None:
+    """Metadatos de usuario de un objeto, o None si no existe."""
+    try:
+        return s3.head_object(Bucket=bucket, Key=clave).get("Metadata", {})
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+            return None
+        raise
+
+
+def al_dia(s3, bucket: str, clave: str, huellas: dict) -> bool:
+    """True si el objeto existe y se generó con estas huellas de origen y de código."""
+    actuales = metadatos(s3, bucket, clave)
+    return actuales is not None and all(actuales.get(k) == v for k, v in huellas.items())
 
 
 def escribir(s3, bucket: str, clave: str, contenido: bytes, content_type: str, metadatos: dict | None = None) -> None:

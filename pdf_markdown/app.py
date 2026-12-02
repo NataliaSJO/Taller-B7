@@ -14,9 +14,8 @@ Devuelve el resumen de `convertir_pdfs`, que es el evento de entrada de la etapa
      "convertidos": [...], "omitidos": [...], "fallos": [...]}
 """
 
-from pdf_a_markdown import convertir_pdfs
-
 from common import almacenamiento_s3 as alm
+from pdf_markdown.pdf_a_markdown import convertir_pdfs
 
 
 def handler(event, context):
