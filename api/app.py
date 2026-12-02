@@ -84,7 +84,7 @@ class ListaFondos(BaseModel):
     total: int
     limite: int
     desplazamiento: int
-    fondos: list[Fondo]
+    fondos: list[FondoDetalle | Fondo]
 
 
 class Gestora(BaseModel):
@@ -185,6 +185,7 @@ def listar_fondos(
     descendente: bool = False,
     limite: Annotated[int, Query(ge=1, le=500)] = 100,
     desplazamiento: Annotated[int, Query(ge=0)] = 0,
+    incluir_evidencias: Annotated[bool, Query(description="Incluye evidencias y origen de cada documento")] = False,
 ) -> dict[str, Any]:
     if sri_min is not None and sri_max is not None and sri_min > sri_max:
         raise HTTPException(status_code=422, detail="sri_min no puede ser mayor que sri_max")
@@ -192,6 +193,7 @@ def listar_fondos(
         bd, fuente=fuente, gestora=gestora, isin=isin, buscar=buscar, sri_min=sri_min, sri_max=sri_max,
         gastos_max=gastos_max, orden=orden.value, descendente=descendente, limite=limite,
         desplazamiento=desplazamiento,
+        incluir_evidencias=incluir_evidencias,
     )
 
 

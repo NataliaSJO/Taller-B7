@@ -1,16 +1,6 @@
-"""Web de consulta de los KID extraídos (fase 6), servida por una Lambda con URL de función.
+"""Web de KID: sirve HTML y consulta la API indicada por API_URL.
 
-La Lambda solo se ejecuta cuando alguien abre la web, así que sin visitas no cuesta nada:
-    GET /            -> la página (pagina.html), que pide los datos a /api/fondos
-    GET /api/fondos  -> los KID de la tabla fondos_kid de Aurora, en JSON
-    GET /salud       -> "ok", para comprobar que la función responde
-
-En local, sin AWS, sirve datos de ejemplo inventados:
-    python web/app.py                     # http://localhost:8080
-
-Con los datos reales (credenciales de AWS y las salidas de Terraform aurora_cluster_arn y
-aurora_secret_arn):
-    AURORA_CLUSTER_ARN=... AURORA_SECRET_ARN=... python web/app.py
+En local, sin API_URL, muestra datos de ejemplo: python web/app.py.
 """
 
 import json
@@ -21,13 +11,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-# La carpeta de la app en el path, para ejecutarla desde la raíz del repo o desde la Lambda
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import consultas
+# La raíz del paquete en el path, también al ejecutar python web/app.py.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from web import consultas
 
 PAGINA = Path(__file__).with_name("pagina.html")
 
-# Mientras la Lambda sigue caliente, reutiliza la consulta: Aurora se pausa sin uso y tarda en despertar
+# Mientras la Lambda sigue caliente, reutiliza los datos obtenidos de la API.
 CACHE_SEGUNDOS = 300
 _cache: dict[str, Any] = {"momento": 0.0, "datos": None}
 
@@ -49,11 +39,11 @@ def preparar(fondo: dict[str, Any]) -> dict[str, Any]:
     return resultado
 
 
-def cargar_datos(rds=None) -> dict[str, Any]:
-    """Los KID de Aurora o, si faltan las variables de conexión, los de ejemplo."""
+def cargar_datos(sesion=None) -> dict[str, Any]:
+    """Los KID de la API o, en local sin URL, los de ejemplo."""
     config = consultas.configuracion()
     if config:
-        fondos, origen = consultas.cargar_fondos(config, rds), "aurora"
+        fondos, origen = consultas.cargar_fondos(config, sesion), "api"
     else:
         fondos, origen = consultas.cargar_ejemplo(), "ejemplo"
     return {"origen": origen, "fondos": [preparar(fondo) for fondo in fondos]}
@@ -92,8 +82,8 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         try:
             return json_respuesta(200, datos_en_cache(), "max-age=60")
         except Exception as error:  # se registra el detalle y a la página le llega un mensaje claro
-            print(f"ERROR al leer la base de datos: {error!r}")
-            return json_respuesta(503, {"error": "No se ha podido leer la base de datos. Prueba de nuevo en unos segundos."})
+            print(f"ERROR al consultar la API: {error!r}")
+            return json_respuesta(503, {"error": "No se ha podido consultar la API. Prueba de nuevo en unos segundos."})
     if ruta == "/salud":
         return respuesta(200, "ok", "text/plain; charset=utf-8")
     return json_respuesta(404, {"error": f"no existe {ruta}"})
@@ -115,5 +105,5 @@ class _Manejador(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     puerto = int(os.environ.get("PUERTO", "8080"))
-    print(f"Web en http://localhost:{puerto} ({'Aurora' if consultas.configuracion() else 'datos de ejemplo'})")
+    print(f"Web en http://localhost:{puerto} ({'API' if consultas.configuracion() else 'datos de ejemplo'})")
     ThreadingHTTPServer(("127.0.0.1", puerto), _Manejador).serve_forever()

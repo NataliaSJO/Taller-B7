@@ -1,34 +1,15 @@
-"""Lectura de la tabla fondos_kid de Aurora para la web, mediante la RDS Data API.
-
-La web no escribe nada: solo lee lo que ha cargado la etapa 4 (database/cargar_extracciones.py).
-"""
+"""Cliente HTTP de la API de fondos; la web no accede a Aurora."""
 
 from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
+import requests
 
-# Aurora se pausa sin uso y tarda unos segundos en despertar (igual que en la etapa 4)
-INTENTOS_DESPERTAR = 12
-ESPERA_DESPERTAR = 5
-
-CONSULTA = """
-SELECT nombre_fichero, isin, nombre_producto, nombre_clase, gestora,
-       fecha_documento, fecha_procesamiento, sri, periodo_mantenimiento_anios,
-       gastos_corrientes_pct, costes_entrada_pct, costes_salida_pct, modelo,
-       pdf_origen, json_original::text AS json_original
-FROM fondos_kid
-ORDER BY gestora, nombre_producto, nombre_clase
-"""
-
-# Campos que extrae el LLM, en el orden del Anexo A, con su nombre para mostrar
 CAMPOS_KID = {
     "isin": "ISIN",
     "nombre_producto": "Producto",
@@ -45,86 +26,98 @@ CAMPOS_KID = {
 EJEMPLO = Path(__file__).with_name("datos_ejemplo.json")
 
 
-def configuracion() -> dict[str, str] | None:
-    """Parámetros de conexión de las variables de entorno, o None si falta alguno."""
-    cluster = os.environ.get("AURORA_CLUSTER_ARN")
-    secreto = os.environ.get("AURORA_SECRET_ARN")
-    if not cluster or not secreto:
-        return None
-    return {
-        "cluster_arn": cluster,
-        "secret_arn": secreto,
-        "database": os.environ.get("AURORA_DATABASE", "fondos"),
-        "region": os.environ.get("AWS_REGION", "eu-west-3"),
-    }
+def configuracion() -> str | None:
+    """URL de la API; solo se permiten ejemplos fuera de Lambda."""
+    url = os.environ.get("API_URL", "").strip().rstrip("/")
+    if not url and os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        raise ValueError("Falta API_URL en la Lambda web")
+    if url and not url.startswith(("http://", "https://")):
+        raise ValueError("API_URL debe ser una URL HTTP o HTTPS")
+    return url or None
 
 
-def _ejecutar(rds, **parametros) -> dict[str, Any]:
-    """execute_statement que espera si Aurora está despertando (boto3 no reintenta ese error)."""
-    for intento in range(1, INTENTOS_DESPERTAR + 1):
-        try:
-            return rds.execute_statement(**parametros)
-        except ClientError as error:
-            despertando = error.response.get("Error", {}).get("Code") == "DatabaseResumingException"
-            if not despertando or intento == INTENTOS_DESPERTAR:
-                raise
-            time.sleep(ESPERA_DESPERTAR)
-    raise RuntimeError("inalcanzable")
+def cargar_fondos(url: str, sesion=None) -> list[dict[str, Any]]:
+    """Lee todas las páginas y conserva las evidencias del mismo documento."""
+    if sesion is None:
+        with requests.Session() as cliente:
+            return cargar_fondos(url, cliente)
+    fondos = []
+    nombres = set()
+    total = None
+    while True:
+        respuesta = sesion.get(
+            f"{url.rstrip('/')}/fondos",
+            params={"incluir_evidencias": "true", "limite": 500, "desplazamiento": len(fondos)},
+            timeout=(5, 75),
+        )
+        respuesta.raise_for_status()
+        pagina = respuesta.json()
+        cantidad = pagina.get("total")
+        lote = pagina.get("fondos")
+        if (type(cantidad) is not int or cantidad < 0 or not isinstance(lote, list)
+                or pagina.get("desplazamiento") != len(fondos)
+                or (total is not None and cantidad != total)):
+            raise ValueError("Paginación inconsistente en la API")
+        total = cantidad
+        for fondo in lote:
+            nombre = fondo["nombre_fichero"]
+            if nombre in nombres:
+                raise ValueError("Documento duplicado en la API")
+            nombres.add(nombre)
+        fondos.extend(lote)
+        if len(fondos) == total:
+            completar_detalles(url, sesion, fondos)
+            return fondos
+        if not lote or len(fondos) > total:
+            raise ValueError("Respuesta incompleta de la API")
 
 
-def filas(respuesta: dict[str, Any]) -> list[dict[str, Any]]:
-    """Filas de una respuesta con formatRecordsAs=JSON, con json_original ya decodificado."""
-    registros = json.loads(respuesta.get("formattedRecords") or "[]")
-    for fila in registros:
-        original = fila.get("json_original")
-        if isinstance(original, str):
-            try:
-                fila["json_original"] = json.loads(original)
-            except json.JSONDecodeError:
-                fila["json_original"] = {}
-        elif not isinstance(original, dict):
-            fila["json_original"] = {}
-    return registros
-
-
-def cargar_fondos(config: dict[str, str], rds=None) -> list[dict[str, Any]]:
-    """Todos los KID cargados en Aurora."""
-    rds = rds or boto3.client(
-        "rds-data", region_name=config["region"],
-        config=Config(retries={"mode": "standard", "max_attempts": 5}),
-    )
-    respuesta = _ejecutar(
-        rds,
-        resourceArn=config["cluster_arn"],
-        secretArn=config["secret_arn"],
-        database=config["database"],
-        sql=CONSULTA,
-        formatRecordsAs="JSON",
-    )
-    return filas(respuesta)
+def completar_detalles(url: str, sesion, fondos: list[dict[str, Any]]) -> None:
+    """Compatibilidad con la API que solo incluye evidencias en /fondos/{isin}."""
+    detalles = {}
+    for fondo in fondos:
+        if isinstance(fondo.get("evidencias"), list):
+            continue
+        isin = fondo.get("isin")
+        if isin and isin not in detalles:
+            respuesta = sesion.get(f"{url.rstrip('/')}/fondos/{quote(isin, safe='')}", timeout=(5, 75))
+            if respuesta.status_code == 404:
+                detalles[isin] = None
+            else:
+                respuesta.raise_for_status()
+                detalles[isin] = respuesta.json()
+        detalle = detalles.get(isin)
+        # El detalle es el KID más reciente del ISIN: no mezclar versiones distintas.
+        if (detalle and detalle.get("nombre_fichero") == fondo["nombre_fichero"]
+                and detalle.get("fecha_procesamiento") == fondo.get("fecha_procesamiento")
+                and detalle.get("fecha_documento") == fondo.get("fecha_documento")
+                and isinstance(detalle.get("evidencias"), list)):
+            fondo.update(detalle)
+        else:
+            fondo["aviso_evidencias"] = "La API no ofrece evidencias para este documento."
+            fondo["evidencias"] = [
+                dict(campo=campo, valor=fondo.get(campo), evidencia=None, verificada=None)
+                for campo in CAMPOS_KID
+            ]
 
 
 def cargar_ejemplo() -> list[dict[str, Any]]:
-    """Datos inventados para ver la web sin acceso a AWS. Se muestran marcados como ejemplo."""
-    return json.loads(EJEMPLO.read_text(encoding="utf-8"))
+    """Ejemplos locales, transformados al mismo contrato que la API."""
+    fondos = json.loads(EJEMPLO.read_text(encoding="utf-8"))
+    for fondo in fondos:
+        original = fondo.pop("json_original")
+        datos = original.get("datos") or {}
+        verificacion = original.get("verificacion_evidencias") or {}
+        fondo["evidencias"] = [
+            {"campo": campo, "valor": fondo.get(campo),
+             "evidencia": datos.get(f"{campo}_evidencia"),
+             "verificada": verificacion.get(campo) if datos.get(f"{campo}_evidencia") else None}
+            for campo in CAMPOS_KID
+        ]
+    return fondos
 
 
 def evidencias(fondo: dict[str, Any]) -> list[dict[str, Any]]:
-    """Para cada campo del Anexo A: valor, frase literal de la que sale y si se encontró en el texto.
-
-    `verificada` es None cuando no hay evidencia que comprobar (el campo no aparece en el KID).
-    """
-    original = fondo.get("json_original") or {}
-    datos = original.get("datos") or {}
-    verificacion = original.get("verificacion_evidencias") or {}
-    resultado = []
-    for campo, etiqueta in CAMPOS_KID.items():
-        evidencia = datos.get(f"{campo}_evidencia")
-        resultado.append({
-            "clave": campo,
-            "campo": etiqueta,
-            "valor": fondo.get(campo),
-            "evidencia": evidencia,
-            "verificada": verificacion.get(campo) if evidencia else None,
-        })
-    return resultado
+    """Adapta los identificadores de la API a las etiquetas de la página."""
+    return [dict(e, clave=e["campo"], campo=CAMPOS_KID.get(e["campo"], e["campo"]))
+            for e in fondo["evidencias"]]

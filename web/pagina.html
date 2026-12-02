@@ -295,7 +295,7 @@ function pintarFicha(lista) {
   selector.replaceChildren(...ordenar(lista).map((f) => el("option", { value: f.nombre_fichero }, etiquetaFondo(f))));
   selector.value = estado.elegido;
   const f = lista.find((x) => x.nombre_fichero === estado.elegido);
-  $("ficha-origen").textContent = `Documento original: ${f.pdf_origen || "–"} · modelo: ${f.modelo || "–"}`;
+  $("ficha-origen").textContent = `Documento original: ${f.pdf_origen || "–"} · modelo: ${f.modelo || "–"}${f.aviso_evidencias ? " · " + f.aviso_evidencias : ""}`;
   const filas = (f.evidencias || []).map((e) => {
     const verificada = e.verificada === true ? el("span", { class: "ok" }, "✓ sí") : e.verificada === false ? el("span", { class: "mal" }, "⚠ no") : el("span", { class: "gris" }, "–");
     const conCondicion = ["costes_entrada_pct", "costes_salida_pct"].includes(e.clave) && num(e.valor) > 0 && CONDICION.test(e.evidencia || "");
@@ -371,7 +371,7 @@ async function iniciar() {
     if (!r.ok) throw new Error(datos.error || `error ${r.status}`);
     estado.fondos = datos.fondos;
     $("aviso").hidden = datos.origen !== "ejemplo";
-    $("fuente").textContent = `Fuente: ${datos.origen === "aurora" ? "Aurora PostgreSQL" : "datos de ejemplo"} · ${datos.fondos.length} KID`;
+    $("fuente").textContent = `Fuente: ${datos.origen === "api" ? "API de fondos" : "datos de ejemplo"} · ${datos.fondos.length} KID`;
     $("cargando").hidden = true; $("contenido").hidden = false;
     if (!estado.fondos.length) {
       $("contenido").replaceChildren(el("p", { class: "aviso" }, "La tabla fondos_kid está vacía: todavía no se ha cargado ninguna extracción."));

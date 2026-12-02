@@ -3,167 +3,165 @@ import sys
 from pathlib import Path
 
 import pytest
-from botocore.exceptions import ClientError
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from web import app, consultas
 
-
-class RdsFalso:
-    """Cliente rds-data que devuelve una respuesta fija y cuenta las llamadas."""
-
-    def __init__(self, respuesta, errores_antes=0):
-        self.respuesta = respuesta
-        self.errores_antes = errores_antes
-        self.llamadas = []
-
-    def execute_statement(self, **parametros):
-        self.llamadas.append(parametros)
-        if self.errores_antes:
-            self.errores_antes -= 1
-            raise ClientError({"Error": {"Code": "DatabaseResumingException"}}, "ExecuteStatement")
-        return self.respuesta
-
-
-CONFIG = {"cluster_arn": "arn:cluster", "secret_arn": "arn:secreto", "database": "fondos", "region": "eu-west-3"}
-
-
-def test_filas_decodifica_json_original():
-    registros = [
-        {"nombre_fichero": "a", "json_original": json.dumps({"datos": {"isin_evidencia": "ISIN X"}})},
-        {"nombre_fichero": "b", "json_original": "no es json"},
-        {"nombre_fichero": "c", "json_original": None},
-    ]
-    filas = consultas.filas({"formattedRecords": json.dumps(registros)})
-    assert filas[0]["json_original"] == {"datos": {"isin_evidencia": "ISIN X"}}
-    assert filas[1]["json_original"] == {}
-    assert filas[2]["json_original"] == {}
-    assert consultas.filas({}) == []
-
-
-def test_cargar_fondos_consulta_solo_lectura(monkeypatch):
-    monkeypatch.setattr(consultas, "ESPERA_DESPERTAR", 0)
-    rds = RdsFalso({"formattedRecords": "[]"}, errores_antes=2)
-    assert consultas.cargar_fondos(CONFIG, rds=rds) == []
-    assert len(rds.llamadas) == 3  # dos reintentos mientras Aurora despierta
-    llamada = rds.llamadas[-1]
-    assert llamada["formatRecordsAs"] == "JSON"
-    assert llamada["sql"].strip().upper().startswith("SELECT")
-
-
-def test_otros_errores_no_se_reintentan():
-    class RdsDenegado(RdsFalso):
-        def execute_statement(self, **parametros):
-            self.llamadas.append(parametros)
-            raise ClientError({"Error": {"Code": "AccessDeniedException"}}, "ExecuteStatement")
-
-    rds = RdsDenegado(None)
-    with pytest.raises(ClientError):
-        consultas.cargar_fondos(CONFIG, rds=rds)
-    assert len(rds.llamadas) == 1
-
-
-def test_configuracion_de_entorno(monkeypatch):
-    monkeypatch.delenv("AURORA_CLUSTER_ARN", raising=False)
-    monkeypatch.delenv("AURORA_SECRET_ARN", raising=False)
-    assert consultas.configuracion() is None
-    monkeypatch.setenv("AURORA_CLUSTER_ARN", "arn:cluster")
-    monkeypatch.setenv("AURORA_SECRET_ARN", "arn:secreto")
-    assert consultas.configuracion()["database"] == "fondos"
-
-
-def test_evidencias_marca_lo_no_verificado():
-    fondo = {
-        "isin": "XX0000000011",
-        "sri": 4,
-        "gastos_corrientes_pct": None,
-        "json_original": {
-            "datos": {"isin_evidencia": "ISIN: XX0000000011", "sri_evidencia": "riesgo 4"},
-            "verificacion_evidencias": {"isin": True, "sri": False},
-        },
-    }
-    por_campo = {f["campo"]: f for f in consultas.evidencias(fondo)}
-    assert len(por_campo) == len(consultas.CAMPOS_KID)
-    assert por_campo["ISIN"]["verificada"] is True
-    assert por_campo["ISIN"]["clave"] == "isin"
-    assert por_campo["SRI (1-7)"]["verificada"] is False
-    assert por_campo["Gastos corrientes (%)"]["verificada"] is None  # sin evidencia, nada que comprobar
-
-
-def test_datos_de_ejemplo_tienen_las_columnas_de_la_consulta():
-    columnas = {c.strip().split()[-1] for c in consultas.CONSULTA.split("SELECT")[1].split("FROM")[0].split(",")}
-    for fondo in consultas.cargar_ejemplo():
-        assert columnas <= set(fondo)
-        assert fondo["isin"] is None or fondo["isin"].startswith("XX")  # nunca ISIN reales
-
-
-# --- Lambda de la web ----------------------------------------------------------------------
 
 def peticion(ruta, metodo="GET"):
     return app.handler({"rawPath": ruta, "requestContext": {"http": {"method": metodo}}})
 
 
 @pytest.fixture(autouse=True)
-def cache_vacia():
+def entorno_limpio(monkeypatch):
+    monkeypatch.delenv("API_URL", raising=False)
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
     app._cache.update(momento=0.0, datos=None)
     yield
     app._cache.update(momento=0.0, datos=None)
 
 
-def test_sirve_la_pagina():
-    r = peticion("/")
-    assert r["statusCode"] == 200
-    assert r["headers"]["Content-Type"].startswith("text/html")
-    assert "api/fondos" in r["body"]
-    assert "default-src 'none'" in r["headers"]["Content-Security-Policy"]
+class SesionFalsa:
+    def __init__(self, *paginas):
+        self.paginas = list(paginas)
+        self.llamadas = []
+
+    def get(self, url, **opciones):
+        self.llamadas.append((url, opciones))
+        pagina = self.paginas.pop(0)
+        respuesta = requests.Response()
+        respuesta.status_code = 200
+        respuesta._content = json.dumps(pagina).encode()
+        return respuesta
 
 
-def test_api_sin_aurora_da_datos_de_ejemplo(monkeypatch):
-    monkeypatch.delenv("AURORA_CLUSTER_ARN", raising=False)
-    monkeypatch.delenv("AURORA_SECRET_ARN", raising=False)
-    r = peticion("/api/fondos")
-    assert r["statusCode"] == 200
-    datos = json.loads(r["body"])
-    assert datos["origen"] == "ejemplo"
-    assert len(datos["fondos"]) == len(consultas.cargar_ejemplo())
-    fondo = datos["fondos"][0]
-    assert "json_original" not in fondo  # a la página solo le llegan las evidencias
-    assert {e["clave"] for e in fondo["evidencias"]} == set(consultas.CAMPOS_KID)
+def pagina(fondos, total, desplazamiento=0):
+    return dict(fondos=fondos, total=total, desplazamiento=desplazamiento, limite=500)
 
 
-def test_api_con_aurora_y_cache(monkeypatch):
-    llamadas = []
-
-    def cargar(config, rds=None):
-        llamadas.append(config)
-        return [{"nombre_fichero": "a", "isin": "ES0000000001", "fecha_documento": "2025-12-31",
-                 "json_original": {"datos": {"isin_evidencia": "ISIN: ES0000000001"},
-                                   "verificacion_evidencias": {"isin": True}}}]
-
-    monkeypatch.setattr(app.consultas, "configuracion", lambda: CONFIG)
-    monkeypatch.setattr(app.consultas, "cargar_fondos", cargar)
-    datos = json.loads(peticion("/api/fondos")["body"])
-    assert datos["origen"] == "aurora"
-    assert datos["fondos"][0]["evidencias"][0]["verificada"] is True
-    peticion("/api/fondos")
-    assert len(llamadas) == 1  # la segunda visita reutiliza la consulta
-    app.datos_en_cache(ahora=app._cache["momento"] + app.CACHE_SEGUNDOS + 1)
-    assert len(llamadas) == 2  # pasado el tiempo de caché, se vuelve a consultar
+def test_configuracion(monkeypatch):
+    assert consultas.configuracion() is None
+    monkeypatch.setenv("API_URL", " https://api.example/ ")
+    assert consultas.configuracion() == "https://api.example"
+    monkeypatch.setenv("API_URL", "archivo.txt")
+    with pytest.raises(ValueError):
+        consultas.configuracion()
 
 
-def test_api_si_falla_aurora_no_muestra_el_detalle(monkeypatch):
-    def fallar(config, rds=None):
-        raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": "arn secreto"}}, "ExecuteStatement")
-
-    monkeypatch.setattr(app.consultas, "configuracion", lambda: CONFIG)
-    monkeypatch.setattr(app.consultas, "cargar_fondos", fallar)
-    r = peticion("/api/fondos")
-    assert r["statusCode"] == 503
-    assert "arn" not in r["body"]
+def test_lambda_sin_api_no_muestra_ejemplos(monkeypatch):
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "web")
+    assert peticion("/api/fondos")["statusCode"] == 503
 
 
-def test_rutas_y_metodos_no_validos():
+def test_paginacion_conserva_documentos_con_mismo_isin_o_sin_isin():
+    fondos = [dict(nombre_fichero=str(i), isin=isin, evidencias=[])
+              for i, isin in enumerate(["ES0112611001", "ES0112611001", None])]
+    sesion = SesionFalsa(pagina(fondos[:2], 3), pagina(fondos[2:], 3, 2))
+    assert consultas.cargar_fondos("https://api.example/", sesion) == fondos
+    assert [op["params"]["desplazamiento"] for _, op in sesion.llamadas] == [0, 2]
+    assert all(url == "https://api.example/fondos" for url, _ in sesion.llamadas)
+    assert sesion.llamadas[0][1]["params"]["incluir_evidencias"] == "true"
+    assert sesion.llamadas[0][1]["timeout"] == (5, 75)
+
+
+@pytest.mark.parametrize("paginas", [
+    [pagina([], 1)],
+    [pagina([], -1)],
+    [pagina([], 0, 4)],
+    [pagina([dict(nombre_fichero="a", evidencias=[])], 2), pagina([], 3, 1)],
+    [pagina([dict(nombre_fichero="a", evidencias=[])], 2),
+     pagina([dict(nombre_fichero="a", evidencias=[])], 2, 1)],
+])
+def test_respuestas_incompletas_no_se_aceptan(paginas):
+    with pytest.raises(ValueError):
+        consultas.cargar_fondos("https://api.example", SesionFalsa(*paginas))
+
+
+def test_api_vacia():
+    assert consultas.cargar_fondos("https://api.example", SesionFalsa(pagina([], 0))) == []
+
+
+def test_api_anterior_consulta_detalles_sin_mezclar_documentos():
+    fondos = [dict(nombre_fichero="a", isin="ES0112611001"),
+              dict(nombre_fichero="b", isin="ES0112611001"),
+              dict(nombre_fichero="c", isin=None)]
+    detalle = dict(fondos[0], pdf_origen="download/a.pdf", modelo="mistral", evidencias=[
+        dict(campo="isin", valor="ES0112611001", evidencia="ISIN ES0112611001", verificada=True)])
+    sesion = SesionFalsa(pagina(fondos, 3), detalle)
+    resultado = consultas.cargar_fondos("https://api.example", sesion)
+    assert len(sesion.llamadas) == 2
+    assert sesion.llamadas[1][0].endswith("/fondos/ES0112611001")
+    assert resultado[0]["pdf_origen"] == "download/a.pdf"
+    assert resultado[0]["evidencias"][0]["verificada"] is True
+    for fondo in resultado[1:]:
+        assert fondo["aviso_evidencias"]
+        assert all(e["evidencia"] is None for e in fondo["evidencias"])
+
+
+def test_api_anterior_no_mezcla_fechas():
+    fondo = dict(nombre_fichero="a", isin="ES0112611001", fecha_documento="2026-01-01")
+    detalle = dict(fondo, fecha_documento="2026-02-01", evidencias=[])
+    resultado = consultas.cargar_fondos("https://api.example", SesionFalsa(pagina([fondo], 1), detalle))
+    assert resultado[0]["fecha_documento"] == "2026-01-01"
+    assert resultado[0]["aviso_evidencias"]
+
+
+@pytest.mark.parametrize("error", [requests.Timeout("detalle privado"), requests.HTTPError("503 privado")])
+def test_error_api_no_muestra_ejemplos_ni_cachea(monkeypatch, error):
+    monkeypatch.setenv("API_URL", "https://api.example")
+
+    def fallar(*args):
+        raise error
+
+    monkeypatch.setattr(consultas, "cargar_fondos", fallar)
+    respuesta = peticion("/api/fondos")
+    assert respuesta["statusCode"] == 503
+    assert "privado" not in respuesta["body"]
+    assert app._cache["datos"] is None
+
+
+def test_sirve_la_pagina_y_rutas():
+    respuesta = peticion("/")
+    assert respuesta["statusCode"] == 200
+    assert "api/fondos" in respuesta["body"]
+    assert "connect-src 'self'" in respuesta["headers"]["Content-Security-Policy"]
     assert peticion("/no-existe")["statusCode"] == 404
     assert peticion("/", "POST")["statusCode"] == 405
     assert peticion("/salud")["body"] == "ok"
+
+
+def test_ejemplos_locales_y_evidencias():
+    respuesta = peticion("/api/fondos")
+    assert respuesta["statusCode"] == 200
+    datos = json.loads(respuesta["body"])
+    assert datos["origen"] == "ejemplo"
+    for fondo in datos["fondos"]:
+        assert "json_original" not in fondo
+        assert {e["clave"] for e in fondo["evidencias"]} == set(consultas.CAMPOS_KID)
+
+
+def test_adaptacion_y_cache(monkeypatch):
+    llamadas = []
+    fondo = dict(nombre_fichero="a", evidencias=[
+        dict(campo="isin", valor="ES0112611001", evidencia="ISIN ES0112611001", verificada=True),
+        dict(campo="sri", valor=4, evidencia="riesgo 4", verificada=False),
+        dict(campo="costes_salida_pct", valor=None, evidencia=None, verificada=None),
+    ])
+
+    def cargar(url, sesion=None):
+        llamadas.append(url)
+        return [fondo]
+
+    monkeypatch.setenv("API_URL", "https://api.example")
+    monkeypatch.setattr(consultas, "cargar_fondos", cargar)
+    datos = json.loads(peticion("/api/fondos")["body"])
+    assert datos["origen"] == "api"
+    evidencias = datos["fondos"][0]["evidencias"]
+    assert evidencias[0]["campo"] == "ISIN"
+    assert evidencias[0]["clave"] == "isin"
+    assert [e["verificada"] for e in evidencias] == [True, False, None]
+    peticion("/api/fondos")
+    assert len(llamadas) == 1
+    app.datos_en_cache(ahora=app._cache["momento"] + app.CACHE_SEGUNDOS + 1)
+    assert len(llamadas) == 2

@@ -214,3 +214,42 @@ def test_handler_lambda_con_evento_de_url_de_funcion():
     resultado = api_app.handler(evento, Contexto())
     assert resultado["statusCode"] == 200
     assert json.loads(resultado["body"]) == {"estado": "ok"}
+
+
+def test_lista_normal_conserva_contrato():
+    rds = RdsFalso([{**FONDO, "total": 1}])
+    assert cliente(rds).get("/fondos").json()["fondos"] == [FONDO]
+    assert "json_original" not in rds.llamadas[0]["sql"]
+
+
+def test_web_usa_api_y_evidencias_del_documento(monkeypatch):
+    from web import app as web_app
+
+    filas = []
+    for indice, isin in enumerate([FONDO["isin"], FONDO["isin"], None]):
+        filas.append({**FONDO, "nombre_fichero": str(indice), "isin": isin, "total": 3,
+                      "modelo": "mistral", "pdf_origen": f"download/{indice}.pdf",
+                      "json_original": json.dumps({
+                          "datos": {"sri_evidencia": f"riesgo del documento {indice}"},
+                          "verificacion_evidencias": {"sri": indice != 1},
+                      })})
+    rds = RdsFalso(filas)
+    monkeypatch.setenv("API_URL", "http://testserver")
+    with cliente(rds) as sesion:
+        class TransporteLocal:
+            def get(self, url, *, params, timeout):
+                # TestClient no necesita tiempos de espera: no abre conexiones HTTP.
+                return sesion.get(url, params=params)
+
+        datos = web_app.cargar_datos(TransporteLocal())
+    assert datos["origen"] == "api"
+    assert len(rds.llamadas) == 1
+    assert "json_original::text" in rds.llamadas[0]["sql"]
+    for indice, fondo in enumerate(datos["fondos"]):
+        assert fondo["pdf_origen"] == f"download/{indice}.pdf"
+        assert fondo["modelo"] == "mistral"
+        assert "json_original" not in fondo
+        evidencia = next(e for e in fondo["evidencias"] if e["clave"] == "sri")
+        assert evidencia["evidencia"] == f"riesgo del documento {indice}"
+        assert evidencia["verificada"] is (indice != 1)
+    assert datos["fondos"][2]["isin"] is None
