@@ -133,6 +133,7 @@ def listar_fondos(
     descendente: bool = False,
     limite: int = 100,
     desplazamiento: int = 0,
+    incluir_evidencias: bool = False,
 ) -> dict[str, Any]:
     """Página de KID que cumplen los filtros, con el total para paginar."""
     condiciones: list[str] = []
@@ -167,8 +168,11 @@ def listar_fondos(
     donde = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
     sentido = "DESC" if descendente else "ASC"
 
+    columnas = COLUMNAS
+    if incluir_evidencias:
+        columnas += ", modelo, pdf_origen, json_original::text AS json_original"
     sql = f"""
-        SELECT {COLUMNAS}, count(*) OVER () AS total
+        SELECT {columnas}, count(*) OVER () AS total
         FROM fondos_kid
         {donde}
         ORDER BY {ORDENES[orden]} {sentido} NULLS LAST, nombre_fichero
@@ -184,6 +188,8 @@ def listar_fondos(
         total = 0
     for fila in filas:
         fila.pop("total", None)
+        if incluir_evidencias:
+            completar_evidencias(fila)
     return {"total": total, "limite": limite, "desplazamiento": desplazamiento, "fondos": filas}
 
 
@@ -201,7 +207,11 @@ def obtener_fondo(bd: BaseDatos, isin: str) -> dict[str, Any] | None:
     )
     if not filas:
         return None
-    fondo = filas[0]
+    return completar_evidencias(filas[0])
+
+
+def completar_evidencias(fondo: dict[str, Any]) -> dict[str, Any]:
+    """Adjunta las evidencias del mismo documento, incluso si no tiene ISIN."""
     try:
         original = json.loads(fondo.pop("json_original") or "{}")
     except json.JSONDecodeError:

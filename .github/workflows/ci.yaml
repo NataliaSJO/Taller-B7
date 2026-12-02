@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        etapa: [webscrapper, pdf_markdown, structured_output, database, api]
+        etapa: [webscrapper, pdf_markdown, structured_output, database, api, web]
     steps:
       - uses: actions/checkout@v7
       - run: docker build --platform linux/amd64 -f "${{ matrix.etapa }}/Dockerfile" .

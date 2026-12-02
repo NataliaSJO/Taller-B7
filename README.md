@@ -15,8 +15,8 @@ Parte del [repositorio de referencia del curso](https://github.com/Ardark27/pipe
 | 3. Extracción con IA | Completa: los 49 KID extraídos con Bedrock (salida estructurada) y cargados en Aurora | `pdf_markdown/`, `structured_output/` |
 | 4. PostgreSQL | Aurora Serverless v2; etapa 4 de la Step Function, carga sin duplicados | `database/`, `terraform/database.tf` |
 | 5. API | FastAPI en Lambda con URL pública, solo lectura; documentación en `/docs` | `api/`, `terraform/api.tf` |
-| 6. Aplicación web | **Pendiente** | |
-| 7. Terraform y GitHub Actions | Cubre las fases 1 a 5; cada merge en `main` despliega | `terraform/`, `.github/workflows/` |
+| 6. Aplicación web | Lambda con URL pública que sirve la página y consulta la API; solo se ejecuta con visitas | `web/`, `terraform/web.tf` |
+| 7. Terraform y GitHub Actions | Cubre las fases 1 a 6; cada merge en `main` despliega | `terraform/`, `.github/workflows/` |
 
 ## Arquitectura
 
@@ -72,7 +72,7 @@ Solo admite GET; la URL sale de `terraform output url_api` y la documentación i
 
 | Ruta | Devuelve |
 |---|---|
-| `GET /fondos` | KID con filtros `fuente`, `gestora`, `isin`, `buscar`, `sri_min`, `sri_max`, `gastos_max`; `orden` (`nombre`, `gestora`, `sri`, `gastos`, `entrada`, `salida`, `mantenimiento`, `fecha`), `descendente`, `limite` (≤ 500) y `desplazamiento` |
+| `GET /fondos` | KID con filtros `fuente`, `gestora`, `isin`, `buscar`, `sri_min`, `sri_max`, `gastos_max`; `orden` (`nombre`, `gestora`, `sri`, `gastos`, `entrada`, `salida`, `mantenimiento`, `fecha`), `descendente`, `limite` (≤ 500) y `desplazamiento`; `incluir_evidencias=true` añade evidencias, modelo y PDF de cada documento |
 | `GET /fondos/{isin}` | KID más reciente del ISIN, con la frase literal de la que sale cada campo y si se encontró en el texto |
 | `GET /gestoras` | Por gestora: documentos, ISIN distintos, SRI medio, gastos corrientes medios y últimas fechas |
 | `GET /estadisticas` | Totales, reparto por SRI y porcentaje de KID en que se extrajo cada campo del Anexo A |
@@ -93,6 +93,30 @@ curl "$URL_API/fondos/<ISIN>"
 
 Limitación: la consulta usa el secreto maestro de Aurora (el único que existe). El código solo lanza `SELECT`, pero un usuario de solo lectura en PostgreSQL sería la defensa en profundidad.
 
+## Web conectada a la API
+
+La web consulta `API_URL/fondos?incluir_evidencias=true` desde su servidor y recorre todas las
+páginas. El navegador usa `/api/fondos` de la propia web; no necesita configurar CORS.
+Conserva las evidencias de cada documento, incluso cuando falta el ISIN o varios documentos
+comparten uno. Las respuestas se reutilizan durante cinco minutos.
+
+Terraform configura `API_URL` con la URL de la Lambda API. La web no necesita permisos de
+Aurora ni acceso al secreto de la base de datos. La opción `incluir_evidencias` evita una
+consulta adicional por fondo. Con la API anterior, la web obtiene las evidencias mediante
+`/fondos/{isin}` y comprueba el documento y sus fechas antes de incorporarlas. Si no hay
+detalle del mismo documento, muestra los datos disponibles y avisa en la ficha.
+
+Para usar una API ya desplegada desde la web local (sin credenciales AWS):
+
+```powershell
+$env:API_URL = "<URL obtenida de terraform output -raw url_api>"
+python web/app.py
+```
+
+También se puede usar `http://127.0.0.1:8000` con la API local arrancada en otra terminal.
+Sin `API_URL`, solo en local, se muestran datos de ejemplo señalizados. En Lambda, la falta
+de URL o un error de la API produce un error; nunca se sustituye por ejemplos.
+
 ## Uso en local
 
 ```powershell
@@ -103,6 +127,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest
 ruff check .
 python webscrapper/descargar_kids.py azvalor --listar      # no necesita AWS
+python web/app.py                                          # web en localhost:8080; sin AWS, datos de ejemplo
 
 aws login                                                  # credenciales temporales
 $env:BUCKET_DATOS = "taller-b7-fondos-datos-<id de cuenta>"
@@ -155,4 +180,4 @@ La evidencia de cada dato se busca ignorando espacios, marcas y separadores de t
 
 ## Despliegue
 
-Cada merge en `main` construye las imágenes que hayan cambiado (etapas y API) y ejecuta `terraform apply`. Las URL de la entrega salen de `terraform output url_api`. Mientras no se configure AWS, el despliegue se omite sin fallar. La configuración inicial está en [docs/PUESTA_EN_MARCHA.md](docs/PUESTA_EN_MARCHA.md).
+Cada merge en `main` construye las imágenes que hayan cambiado (etapas, API y web) y ejecuta `terraform apply`. Las URL de la entrega salen de `terraform output url_api` y `terraform output url_web`. Mientras no se configure AWS, el despliegue se omite sin fallar. La configuración inicial está en [docs/PUESTA_EN_MARCHA.md](docs/PUESTA_EN_MARCHA.md).
