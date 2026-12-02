@@ -12,7 +12,7 @@ Parte del [repositorio de referencia del curso](https://github.com/Ardark27/pipe
 |---|---|---|
 | 1. Captura | Completa: 49 KID de 3 gestoras, descargados en AWS | `webscrapper/` |
 | 2. Almacenamiento en S3 | Desplegado y con los PDF | `terraform/s3.tf` |
-| 3. Extracción con IA | Probada con un KID de cada gestora; falta extraer los 49 | `pdf_markdown/`, `structured_output/` |
+| 3. Extracción con IA | Completa: los 49 KID extraídos con Bedrock (salida estructurada) y cargados en Aurora | `pdf_markdown/`, `structured_output/` |
 | 4. PostgreSQL | Aurora Serverless v2; etapa 4 de la Step Function, carga sin duplicados | `database/`, `terraform/database.tf` |
 | 5. API | FastAPI en Lambda con URL pública, solo lectura; documentación en `/docs` | `api/`, `terraform/api.tf` |
 | 6. Aplicación web | **Pendiente** | |
